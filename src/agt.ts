@@ -84,7 +84,8 @@ function acsVerdict(v: Verdict): AcsVerdict {
     return {
       decision: 'deny',
       reason: rule ? `darkhunt:${rule.ruleId}` : 'darkhunt:unavailable',
-      message: v.reason,
+      // AGT hands on only the reason and the message, so the message says it.
+      message: v.requiresApproval ? `${v.reason}. It needs approval` : v.reason,
     };
   }
   if (v.denied) {
@@ -110,7 +111,7 @@ type Snapshot = {
   envelope?: {
     session?: { id?: string };
     agent?: { id?: string };
-    user?: { id?: string };
+    user?: { id?: string; roles?: string[] };
     tenant?: string;
   };
   tool_call?: { name?: string; args?: unknown; id?: string };
@@ -165,6 +166,7 @@ export class DarkhuntPolicy {
       result: snapshot.tool_result,
       sessionId: envelope.session?.id,
       userId: envelope.user?.id,
+      userRoles: envelope.user?.roles,
       source: envelope.agent?.id,
       tenantId: envelope.tenant,
     });

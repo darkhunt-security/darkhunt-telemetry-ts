@@ -338,6 +338,26 @@ describe('guard', () => {
     assert.deepEqual(stub.requests[0]!.body.userRoles, many.slice(0, 20));
   });
 
+  it('takes one role named as a string, and what is no role never breaks the tool', async () => {
+    configure({ mode: 'shadow' });
+    // What plain JavaScript can pass where the type asks for a list.
+    const loose = (roles: unknown) => ({ userRoles: roles as string[] });
+    const trace = newTrace().update(loose('administrator'));
+    assert.equal(
+      await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' })),
+      'sent p-1 to x'
+    );
+    trace.update(loose({ administrator: true }));
+    assert.equal(
+      await trace.activate(() => sendReferral({ patientId: 'p-2', to: 'x' })),
+      'sent p-2 to x'
+    );
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.userRoles),
+      [['administrator'], ['administrator'], undefined, undefined]
+    );
+  });
+
   it('a deny that asks for approval says so, and nothing runs', async () => {
     const seen: Verdict[] = [];
     configure({ onVerdict: (v) => seen.push(v) });

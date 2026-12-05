@@ -47,12 +47,19 @@ const MAX_ROLES = 20;
 const MAX_ROLE_LENGTH = 64;
 
 /** The person's roles as `/verify` takes them, or `undefined` when there are none to send. */
-export function rolesToSend(roles: readonly string[] | undefined): string[] | undefined {
+export function rolesToSend(roles: unknown): string[] | undefined {
   if (!roles) return undefined;
+  // Not always a list: plain JavaScript may name one role as a string, and an AGT
+  // snapshot holds whatever the host put in it. Neither may throw into the tool.
+  const given: unknown[] = Array.isArray(roles) ? roles : [roles];
   const usable = [
-    ...new Set(roles.filter((r) => typeof r === 'string' && r && r.length <= MAX_ROLE_LENGTH)),
+    ...new Set(
+      given.filter(
+        (r): r is string => typeof r === 'string' && r !== '' && r.length <= MAX_ROLE_LENGTH
+      )
+    ),
   ];
-  if (usable.length !== new Set(roles).size || usable.length > MAX_ROLES) {
+  if (usable.length !== new Set(given).size || usable.length > MAX_ROLES) {
     warnOnce(
       'roles',
       `darkhunt guard: some of the person's roles were not sent: a check carries at most ` +

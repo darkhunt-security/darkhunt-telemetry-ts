@@ -33,6 +33,8 @@ is a breaking change to the public API.
     The default refusal then ends with _"It needs approval."_
   - **Recording:** the `guardrail` span carries `guard.requires_approval`,
     `guard.excepted_rules` and `guard.approved_by`.
+  - **AGT:** `DarkhuntPolicy` sends the run's roles too, or `user.roles` from the
+    snapshot's `envelope`, and the message of a deny says when it needs approval.
 - **`checkInput` / `checkOutput`** (also at `./guard`) check the request (`INPUT`)
   before the agent sees it and the answer (`OUTPUT`) before the user does, with
   `guard()`'s configuration and `guardrail` spans. The caller acts on

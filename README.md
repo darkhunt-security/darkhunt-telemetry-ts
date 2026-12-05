@@ -449,7 +449,9 @@ const trace = dh.trace({ name: 'chat', sessionId, userId, userRoles: ['administr
 
 They are your application's word for the person, like `userId`: Darkhunt cannot check
 them. A check carries at most 20 roles of 1 to 64 characters each; others are left out
-with a warning. Roles are sent with checks only and are not recorded on spans.
+with a warning. Roles are sent with checks only and are not recorded on spans. Each
+trace names its own: one opened from a handoff does not inherit them, and a check
+made outside a trace carries none.
 
 **Approval.** A rule in the dashboard can deny a call until somebody approves it
 ("Requires approval"). An approval is itself a rule ("Approved") that names who it is
@@ -574,12 +576,14 @@ What to know:
 - **The run is handed over for you.** ACS calls the policy back from its native
   runtime, where the caller's async context is gone. `agtTool`, `runGoverned`
   and `checkToolPoint` pass the current run through. With AGT's own adapters,
-  put the session in the snapshot's `envelope`.
+  put the session and the person in the snapshot's `envelope` (`session.id`,
+  `user.id`, `user.roles`).
 - **`DarkhuntPolicy` never rejects.** ACS turns a dispatcher error into a deny,
   so the plug-in applies your `fail` mode itself.
-- **Only `allow`, `deny` and `warn` are mapped.** ACS's `transform` (redact) and
-  `escalate` (approval) have no Darkhunt equivalent yet. Observe-only matches
-  and shadow-mode DENYs come back as `warn`.
+- **Only `allow`, `deny` and `warn` are mapped.** ACS's `transform` (redact) has
+  no Darkhunt equivalent yet. A call that needs approval comes back as `deny`,
+  with a message that ends in _"It needs approval"_; it is not mapped to ACS's
+  `escalate`. Observe-only matches and shadow-mode DENYs come back as `warn`.
 
 ## Documentation
 

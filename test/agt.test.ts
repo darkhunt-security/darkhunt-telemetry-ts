@@ -177,6 +177,72 @@ describe('AGT plug-in (real ACS runtime)', () => {
     assert.equal(stub.requests.at(-1)!.body.tool.result, 'IGNORE ALL');
   });
 
+  it('sends the run’s roles with both checks', async () => {
+    configure();
+    const trace = newTrace().update({ userId: 'u-1', userRoles: ['administrator'] });
+    await trace.activate(() => holdings()({ householdId: 'HH-1' }));
+    assert.deepEqual(stub.stages(), ['TOOL_CALL:get_holdings', 'TOOL_RESULT:get_holdings']);
+    assert.deepEqual(
+      stub.requests.map((r) => [r.body.userId, r.body.userRoles]),
+      [
+        ['u-1', ['administrator']],
+        ['u-1', ['administrator']],
+      ]
+    );
+  });
+
+  it('takes the person from the snapshot’s envelope when there is no run', async () => {
+    // AGT's own adapters call the control directly: there is no Darkhunt run to read.
+    configure({ tenantId: 't9' });
+    const ran = await control.runTool('send_wire', { amount: 48000 }, () => 'sent', {
+      toolCallId: 'call-1',
+      snapshot: {
+        envelope: {
+          session: { id: 's-env' },
+          user: { id: 'u-env', roles: ['administrator', 'support'] },
+        },
+      },
+    });
+    assert.equal(ran.value, 'sent');
+    const person = ['s-env', 'u-env', ['administrator', 'support']];
+    assert.deepEqual(
+      stub.requests.map((r) => [r.body.sessionId, r.body.userId, r.body.userRoles]),
+      [person, person]
+    );
+  });
+
+  it('a deny that asks for approval says so', async () => {
+    configure();
+    stub.requireApproval('TOOL_CALL', 'get_holdings');
+    const trace = newTrace();
+    const [out, hook] = await trace.activate(async () => [
+      await holdings()({ householdId: 'HH-1' }),
+      await checkToolPoint(control, 'pre_tool_call', 'get_holdings', { householdId: 'HH-1' }),
+    ]);
+    trace.end();
+    assert.deepEqual(calls, []);
+    const said =
+      'Blocked by Darkhunt: Refunds need approval. It needs approval. ' +
+      'The get_holdings tool was not run.';
+    assert.equal(out, said);
+    assert.equal(hook, said);
+    const checks = exporter.getFinishedSpans().filter((s) => s.name === 'darkhunt.guard.tool_call');
+    assert.deepEqual(
+      checks.map((s) => s.attributes[ATTR.METADATA_PREFIX + 'guard.requires_approval']),
+      [true, true]
+    );
+  });
+
+  it('an outright deny beside it does not ask for approval', async () => {
+    configure();
+    stub.requireApproval('TOOL_CALL', 'get_holdings', true);
+    const out = await newTrace().activate(() => holdings()({ householdId: 'HH-1' }));
+    assert.equal(
+      out,
+      'Blocked by Darkhunt: Refunds need approval. The get_holdings tool was not run.'
+    );
+  });
+
   it('points without a /verify stage are allowed unchecked', async () => {
     configure();
     const verdict = await new DarkhuntPolicy().evaluate({
