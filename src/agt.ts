@@ -155,6 +155,9 @@ export class DarkhuntPolicy {
     const host = currentObservation() ?? runs.get(String(call.id));
     const args =
       call.args !== null && typeof call.args === 'object' ? call.args : { value: call.args };
+    // Roles belong to a person: the run's are used only for the person the run names.
+    const named = envelope.user?.id;
+    const another = named !== undefined && named !== traceOf(host)?.userId;
     return check({
       config,
       host,
@@ -166,7 +169,7 @@ export class DarkhuntPolicy {
       result: snapshot.tool_result,
       sessionId: envelope.session?.id,
       userId: envelope.user?.id,
-      userRoles: envelope.user?.roles,
+      userRoles: envelope.user?.roles ?? (another ? [] : undefined),
       source: envelope.agent?.id,
       tenantId: envelope.tenant,
     });

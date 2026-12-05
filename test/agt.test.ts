@@ -211,6 +211,36 @@ describe('AGT plug-in (real ACS runtime)', () => {
     );
   });
 
+  it('never gives the run’s roles to another person the envelope names', async () => {
+    configure();
+    const trace = newTrace().update({ userId: 'u-1', userRoles: ['administrator'] });
+    // A host that builds its own snapshot inside a run: the policy sees both.
+    const ask = (user: Record<string, unknown>) =>
+      trace.activate(() =>
+        new DarkhuntPolicy().evaluate({
+          input: {
+            intervention_point: 'pre_tool_call',
+            snapshot: { envelope: { user }, tool_call: { name: 'send_wire', args: {}, id: 'c' } },
+          },
+        })
+      );
+    await ask({ id: 'u-other' });
+    await ask({ id: 'u-other', roles: ['support'] });
+    await ask({ id: 'u-1' });
+    await ask({ id: 'u-1', roles: [] });
+    await ask({});
+    assert.deepEqual(
+      stub.requests.map((r) => [r.body.userId, r.body.userRoles]),
+      [
+        ['u-other', undefined],
+        ['u-other', ['support']],
+        ['u-1', ['administrator']],
+        ['u-1', undefined],
+        ['u-1', ['administrator']],
+      ]
+    );
+  });
+
   it('a deny that asks for approval says so', async () => {
     configure();
     stub.requireApproval('TOOL_CALL', 'get_holdings');
