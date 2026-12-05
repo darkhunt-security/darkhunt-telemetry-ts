@@ -6,12 +6,13 @@
  */
 
 import type { GuardConfig } from './config.js';
-import { Verdict, type RuleMatch, type Stage } from './verdict.js';
+import { Verdict, type ExceptedRule, type RuleMatch, type Stage } from './verdict.js';
 
 interface VerifyResponse {
   decision?: string;
   matchedRules?: RuleMatch[] | null;
   observedRules?: RuleMatch[] | null;
+  exceptedRules?: ExceptedRule[] | null;
   failed?: boolean;
 }
 
@@ -57,6 +58,10 @@ export async function verify(
     data.observedRules ?? [],
     data.failed ?? false,
     undefined,
-    latency()
+    latency(),
+    undefined,
+    undefined,
+    undefined,
+    data.exceptedRules ?? []
   );
 }

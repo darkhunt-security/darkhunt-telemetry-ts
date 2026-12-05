@@ -23,6 +23,18 @@ is a breaking change to the public API.
     `DarkhuntBlockedError`, or call your own function.
   - **Recording:** each check is a `guardrail` span under the tool's span.
   - **Configuration:** `configureGuard()` or `DARKHUNT_GUARD_*`.
+- **Roles and approval in guard checks.**
+  - **Roles:** `userRoles` on a trace (`dh.trace({ userRoles: ['administrator'] })`,
+    `trace.update`) is sent with every check of that run, so a rule's condition can
+    read them. Sent with checks only, not recorded on spans.
+  - **Approval:** `verdict.requiresApproval` says a denied call would go through
+    once approved; `verdict.approvalRules` are the rules that ask for it, and
+    `verdict.exceptedRules` name the approval that let an allowed call through.
+    The default refusal then ends with _"It needs approval."_
+  - **Recording:** the `guardrail` span carries `guard.requires_approval`,
+    `guard.excepted_rules` and `guard.approved_by`.
+  - **AGT:** `DarkhuntPolicy` sends the run's roles too, or `user.roles` from the
+    snapshot's `envelope`, and the message of a deny says when it needs approval.
 - **`checkInput` / `checkOutput`** (also at `./guard`) check the request (`INPUT`)
   before the agent sees it and the answer (`OUTPUT`) before the user does, with
   `guard()`'s configuration and `guardrail` spans. The caller acts on

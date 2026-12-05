@@ -440,6 +440,38 @@ it. Enforce mode **requires** an explicit `fail`.
 | `headers`                                    | `DARKHUNT_GUARD_HEADERS` (`K=V,K2=V2`)        | —                                           |
 | `onVerdict`                                  | —                                             | — (called with every `Verdict`)             |
 
+**Roles.** A rule can be written for people with a role, or for everybody but them.
+Say which roles the person has on the trace, and every check of that run carries them:
+
+```ts
+const trace = dh.trace({ name: 'chat', sessionId, userId, userRoles: ['administrator'] });
+```
+
+They are your application's word for the person, like `userId`: Darkhunt cannot check
+them. A check carries at most 20 roles of 1 to 64 characters each; others are left out
+with a warning. Roles are sent with checks only and are not recorded on spans. Each
+trace names its own: one opened from a handoff does not inherit them, and a check
+made outside a trace carries none.
+
+**Approval.** A rule in the dashboard can deny a call until somebody approves it
+("Requires approval"). An approval is itself a rule ("Approved") that names who it is
+for and when it ends. The verdict says which case you are in:
+
+| On the `Verdict`   | Meaning                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `requiresApproval` | the call was denied, and an approval would let it through. `false` if any rule denies outright |
+| `approvalRules`    | the matched rules that ask for approval                                                        |
+| `exceptedRules`    | the call went through because of an approval: the rules it got past, the approval, and its end |
+
+```ts
+const sendRefund = guard(send_refund, {
+  onDeny: (verdict) => (verdict.requiresApproval ? askAnAdministrator(verdict) : refusal(verdict)),
+});
+```
+
+The default refusal ends with _"It needs approval."_ in that case. Asking for the
+approval, and recording it as a rule, is your application's part.
+
 Notes:
 
 - **Name tools the way your rules match them**: `guard(fn, { name: 'db.get_patient' })`.
@@ -544,12 +576,14 @@ What to know:
 - **The run is handed over for you.** ACS calls the policy back from its native
   runtime, where the caller's async context is gone. `agtTool`, `runGoverned`
   and `checkToolPoint` pass the current run through. With AGT's own adapters,
-  put the session in the snapshot's `envelope`.
+  put the session and the person in the snapshot's `envelope` (`session.id`,
+  `user.id`, `user.roles`).
 - **`DarkhuntPolicy` never rejects.** ACS turns a dispatcher error into a deny,
   so the plug-in applies your `fail` mode itself.
-- **Only `allow`, `deny` and `warn` are mapped.** ACS's `transform` (redact) and
-  `escalate` (approval) have no Darkhunt equivalent yet. Observe-only matches
-  and shadow-mode DENYs come back as `warn`.
+- **Only `allow`, `deny` and `warn` are mapped.** ACS's `transform` (redact) has
+  no Darkhunt equivalent yet. A call that needs approval comes back as `deny`,
+  with a message that ends in _"It needs approval"_; it is not mapped to ACS's
+  `escalate`. Observe-only matches and shadow-mode DENYs come back as `warn`.
 
 ## Documentation
 

@@ -85,6 +85,11 @@ export interface TraceArgs {
   userId?: string;
   /** See {@link TraceArgs.sessionId}. */
   userEmail?: string;
+  /**
+   * The roles your application says the person has, such as `administrator`. Sent
+   * with guard checks, where a rule's condition can read them; not recorded on spans.
+   */
+  userRoles?: string[];
   tags?: string[];
   metadata?: Metadata;
   release?: string;
@@ -171,6 +176,11 @@ export interface TraceUpdateArgs {
   userId?: string;
   /** See {@link TraceArgs.sessionId}. */
   userEmail?: string;
+  /**
+   * The roles your application says the person has, such as `administrator`. Sent
+   * with guard checks, where a rule's condition can read them; not recorded on spans.
+   */
+  userRoles?: string[];
   tags?: string[];
   metadata?: Metadata;
   release?: string;
@@ -192,6 +202,7 @@ export class Trace extends ActiveChildHost {
   private _sessionId?: string;
   private _userId?: string;
   private _userEmail?: string;
+  private _userRoles?: string[];
   private _tags?: string[];
   private _metadata?: Metadata;
   private _release?: string;
@@ -215,6 +226,7 @@ export class Trace extends ActiveChildHost {
     this._sessionId = args.sessionId;
     this._userId = args.userId;
     this._userEmail = args.userEmail;
+    this._userRoles = args.userRoles;
     this._tags = args.tags;
     this._metadata = args.metadata;
     this._release = args.release;
@@ -311,6 +323,9 @@ export class Trace extends ActiveChildHost {
   get userEmail(): string | undefined {
     return this._userEmail;
   }
+  get userRoles(): string[] | undefined {
+    return this._userRoles;
+  }
   get tags(): string[] | undefined {
     return this._tags;
   }
@@ -368,6 +383,7 @@ export class Trace extends ActiveChildHost {
     if (args.sessionId !== undefined) this._sessionId = args.sessionId;
     if (args.userId !== undefined) this._userId = args.userId;
     if (args.userEmail !== undefined) this._userEmail = args.userEmail;
+    if (args.userRoles !== undefined) this._userRoles = args.userRoles;
     if (args.tags !== undefined) this._tags = args.tags;
     if (args.metadata !== undefined) this._metadata = args.metadata;
     if (args.release !== undefined) this._release = args.release;

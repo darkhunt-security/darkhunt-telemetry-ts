@@ -312,6 +312,137 @@ describe('guard', () => {
     assert.equal(await newTrace().activate(() => add({ a: 2, b: 3 })), 5);
   });
 
+  it('sends the roles the run names for the person, and none when it names none', async () => {
+    configure();
+    const trace = newTrace();
+    await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.update({ userRoles: ['administrator', 'administrator', 'support'] });
+    await trace.activate(() => sendReferral({ patientId: 'p-2', to: 'x' }));
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.userRoles),
+      [undefined, undefined, ['administrator', 'support'], ['administrator', 'support']]
+    );
+  });
+
+  it('leaves out roles the check would be refused for', async () => {
+    configure();
+    const many = Array.from({ length: 25 }, (_, i) => `role-${i}`);
+    const trace = new Trace(mem.tracer, {
+      name: 'agent',
+      tenantId: 't1',
+      workspaceId: 'ws1',
+      applicationId: 'app1',
+      userRoles: ['', 'x'.repeat(65), ...many],
+    });
+    await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    assert.deepEqual(stub.requests[0]!.body.userRoles, many.slice(0, 20));
+  });
+
+  it('takes one role named as a string, and what is no role never breaks the tool', async () => {
+    configure({ mode: 'shadow' });
+    // What plain JavaScript can pass where the type asks for a list.
+    const loose = (roles: unknown) => ({ userRoles: roles as string[] });
+    const trace = newTrace().update(loose('administrator'));
+    assert.equal(
+      await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' })),
+      'sent p-1 to x'
+    );
+    trace.update(loose({ administrator: true }));
+    assert.equal(
+      await trace.activate(() => sendReferral({ patientId: 'p-2', to: 'x' })),
+      'sent p-2 to x'
+    );
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.userRoles),
+      [['administrator'], ['administrator'], undefined, undefined]
+    );
+  });
+
+  it('a deny that asks for approval says so, and nothing runs', async () => {
+    const seen: Verdict[] = [];
+    configure({ onVerdict: (v) => seen.push(v) });
+    stub.requireApproval('TOOL_CALL', 'send_referral');
+    const trace = newTrace();
+    const out = await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.end();
+    assert.deepEqual(calls, []);
+    assert.equal(
+      out,
+      'Blocked by Darkhunt: Refunds need approval. The send_referral tool was not run. It needs approval.'
+    );
+    const verdict = seen.at(-1)!;
+    assert.equal(verdict.blocked, true);
+    assert.equal(verdict.requiresApproval, true);
+    assert.deepEqual(
+      verdict.approvalRules.map((r) => r.ruleId),
+      ['r-3']
+    );
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_call');
+    assert.equal(check!.attributes[META + 'guard.requires_approval'], true);
+  });
+
+  it('an outright deny beside it leaves nothing to ask for', async () => {
+    const seen: Verdict[] = [];
+    configure({ onVerdict: (v) => seen.push(v) });
+    stub.requireApproval('TOOL_CALL', 'send_referral', true);
+    const trace = newTrace();
+    const out = await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.end();
+    assert.equal(seen.at(-1)!.requiresApproval, false);
+    assert.deepEqual(
+      seen.at(-1)!.approvalRules.map((r) => r.ruleId),
+      ['r-3']
+    );
+    assert.doesNotMatch(String(out), /needs approval/);
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_call');
+    assert.equal(check!.attributes[META + 'guard.requires_approval'], undefined);
+  });
+
+  it('an ordinary deny, an allow and no answer ask for no approval', async () => {
+    const seen: Verdict[] = [];
+    configure({ onVerdict: (v) => seen.push(v) });
+    await newTrace().activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    stub.deny('TOOL_CALL', 'send_referral');
+    await newTrace().activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    await stub.stop();
+    await newTrace().activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    assert.deepEqual(
+      seen.map((v) => [v.decision, v.requiresApproval, v.exceptedRules.length]),
+      [
+        ['ALLOW', false, 0],
+        ['ALLOW', false, 0],
+        ['DENY', false, 0],
+        [undefined, false, 0],
+        [undefined, false, 0],
+      ]
+    );
+  });
+
+  it('a call an approval let through runs, and names the approval', async () => {
+    const seen: Verdict[] = [];
+    configure({ onVerdict: (v) => seen.push(v) });
+    stub.approved('TOOL_CALL', 'send_referral');
+    const trace = newTrace();
+    const out = await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.end();
+    assert.equal(out, 'sent p-1 to x');
+    const verdict = seen[0]!;
+    assert.equal(verdict.blocked, false);
+    assert.equal(verdict.requiresApproval, false);
+    assert.deepEqual(verdict.exceptedRules, [
+      {
+        ruleId: 'r-3',
+        ruleName: 'Refunds need approval',
+        exceptionRuleId: 'r-4',
+        exceptionRuleName: 'Maria approved',
+        expiresAt: '2026-12-06T18:00:00Z',
+      },
+    ]);
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_call');
+    assert.equal(check!.attributes[META + 'guard.excepted_rules'], '["Refunds need approval"]');
+    assert.equal(check!.attributes[META + 'guard.approved_by'], '["Maria approved"]');
+  });
+
   it('enforce needs a fail mode, and an anonymous function needs a name', () => {
     assert.throws(() => configureGuard({ mode: 'enforce' }), /needs a fail mode/);
     assert.throws(() => guard(async () => 1), /needs a name/);

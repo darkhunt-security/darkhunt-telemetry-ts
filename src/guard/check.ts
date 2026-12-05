@@ -42,6 +42,34 @@ export function capped(value: unknown, limit: number): unknown {
   return { truncated: true, bytes, head };
 }
 
+/* What `/verify` accepts: more roles, or a longer one, and it refuses the whole check. */
+const MAX_ROLES = 20;
+const MAX_ROLE_LENGTH = 64;
+
+/** The person's roles as `/verify` takes them, or `undefined` when there are none to send. */
+export function rolesToSend(roles: unknown): string[] | undefined {
+  if (!roles) return undefined;
+  // Not always a list: plain JavaScript may name one role as a string, and an AGT
+  // snapshot holds whatever the host put in it. Neither may throw into the tool.
+  const given: unknown[] = Array.isArray(roles) ? roles : [roles];
+  const usable = [
+    ...new Set(
+      given.filter(
+        (r): r is string => typeof r === 'string' && r !== '' && r.length <= MAX_ROLE_LENGTH
+      )
+    ),
+  ];
+  if (usable.length !== new Set(given).size || usable.length > MAX_ROLES) {
+    warnOnce(
+      'roles',
+      `darkhunt guard: some of the person's roles were not sent: a check carries at most ` +
+        `${MAX_ROLES} roles of 1 to ${MAX_ROLE_LENGTH} characters. Rules that read roles may ` +
+        'decide differently.'
+    );
+  }
+  return usable.length > 0 ? usable.slice(0, MAX_ROLES) : undefined;
+}
+
 /** Whether a verdict stops the call under this configuration. */
 export function blocks(config: GuardConfig, verdict: Verdict): boolean {
   if (config.mode !== 'enforce') return false;
@@ -63,6 +91,7 @@ export interface CheckRequest {
   /** Overrides taken from outside the run (e.g. an AGT snapshot envelope). */
   sessionId?: string;
   userId?: string;
+  userRoles?: string[];
   source?: string;
   tenantId?: string;
 }
@@ -84,6 +113,7 @@ export async function check(request: CheckRequest): Promise<Verdict> {
     sessionId: request.sessionId ?? trace?.sessionId,
     userId: request.userId ?? trace?.userId,
     userEmail: trace?.userEmail,
+    userRoles: rolesToSend(request.userRoles ?? trace?.userRoles),
     source: config.source ?? request.source ?? trace?.agent,
     tool: toolBody,
   };
@@ -146,6 +176,11 @@ export function recordVerdict(
   }
   if (v.observedRules.length > 0)
     meta['guard.observed_rules'] = v.observedRules.map((r) => r.ruleName);
+  if (v.requiresApproval) meta['guard.requires_approval'] = true;
+  if (v.exceptedRules.length > 0) {
+    meta['guard.excepted_rules'] = v.exceptedRules.map((r) => r.ruleName);
+    meta['guard.approved_by'] = [...new Set(v.exceptedRules.map((r) => r.exceptionRuleName))];
+  }
   if (v.failed) meta['guard.failed'] = true;
   if (v.error) meta['guard.error'] = v.error;
   g.update({

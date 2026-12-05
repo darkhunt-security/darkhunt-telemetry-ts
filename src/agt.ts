@@ -84,7 +84,8 @@ function acsVerdict(v: Verdict): AcsVerdict {
     return {
       decision: 'deny',
       reason: rule ? `darkhunt:${rule.ruleId}` : 'darkhunt:unavailable',
-      message: v.reason,
+      // AGT hands on only the reason and the message, so the message says it.
+      message: v.requiresApproval ? `${v.reason}. It needs approval` : v.reason,
     };
   }
   if (v.denied) {
@@ -110,7 +111,7 @@ type Snapshot = {
   envelope?: {
     session?: { id?: string };
     agent?: { id?: string };
-    user?: { id?: string };
+    user?: { id?: string; roles?: string[] };
     tenant?: string;
   };
   tool_call?: { name?: string; args?: unknown; id?: string };
@@ -154,6 +155,9 @@ export class DarkhuntPolicy {
     const host = currentObservation() ?? runs.get(String(call.id));
     const args =
       call.args !== null && typeof call.args === 'object' ? call.args : { value: call.args };
+    // Roles belong to a person: the run's are used only for the person the run names.
+    const named = envelope.user?.id;
+    const another = named !== undefined && named !== traceOf(host)?.userId;
     return check({
       config,
       host,
@@ -165,6 +169,7 @@ export class DarkhuntPolicy {
       result: snapshot.tool_result,
       sessionId: envelope.session?.id,
       userId: envelope.user?.id,
+      userRoles: envelope.user?.roles ?? (another ? [] : undefined),
       source: envelope.agent?.id,
       tenantId: envelope.tenant,
     });
