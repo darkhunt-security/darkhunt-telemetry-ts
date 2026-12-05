@@ -17,4 +17,11 @@ export {
   type GuardMode,
   type FailMode,
 } from './config.js';
-export { Verdict, DarkhuntBlockedError, refusal, type RuleMatch, type Stage } from './verdict.js';
+export {
+  Verdict,
+  DarkhuntBlockedError,
+  refusal,
+  type ExceptedRule,
+  type RuleMatch,
+  type Stage,
+} from './verdict.js';

@@ -13,6 +13,7 @@ export interface RecordedRequest {
     stage: string;
     sessionId?: string;
     userId?: string;
+    userRoles?: string[];
     source?: string;
     applicationId?: string;
     tool: { name: string; callId: string; arguments: unknown; result?: unknown };
@@ -54,6 +55,32 @@ export class VerifyStub {
     this.rules.set(`${stage}:${tool}`, {
       decision: 'DENY',
       matchedRules: [{ ruleId: 'r-1', ruleName: rule, action: 'DENY' }],
+    });
+  }
+
+  /** Denied by a rule that asks for approval, and by an outright deny too when `alsoDenied`. */
+  requireApproval(stage: string, tool: string, alsoDenied = false): void {
+    const matchedRules: Record<string, unknown>[] = [
+      { ruleId: 'r-3', ruleName: 'Refunds need approval', action: 'DENY', requiresApproval: true },
+    ];
+    if (alsoDenied) matchedRules.push({ ruleId: 'r-1', ruleName: 'No refunds', action: 'DENY' });
+    this.rules.set(`${stage}:${tool}`, { decision: 'DENY', matchedRules });
+  }
+
+  /** Allowed because an approval let the call past a rule that asks for one. */
+  approved(stage: string, tool: string): void {
+    this.rules.set(`${stage}:${tool}`, {
+      decision: 'ALLOW',
+      matchedRules: [{ ruleId: 'r-4', ruleName: 'Maria approved', action: 'ALLOW' }],
+      exceptedRules: [
+        {
+          ruleId: 'r-3',
+          ruleName: 'Refunds need approval',
+          exceptionRuleId: 'r-4',
+          exceptionRuleName: 'Maria approved',
+          expiresAt: '2026-12-06T18:00:00Z',
+        },
+      ],
     });
   }
 

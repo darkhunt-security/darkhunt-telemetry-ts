@@ -7,6 +7,19 @@ export interface RuleMatch {
   ruleId: string;
   ruleName: string;
   action: string;
+  /** The rule denied, and an approval would let the call past it. */
+  requiresApproval?: boolean;
+}
+
+/** A rule left out of the decision because an approval matched the call. */
+export interface ExceptedRule {
+  ruleId: string;
+  ruleName: string;
+  /** The approval (a rule with the "Approved" action) that let the call past. */
+  exceptionRuleId: string;
+  exceptionRuleName: string;
+  /** When that approval ends (ISO 8601), if it has an end. */
+  expiresAt?: string;
 }
 
 export class Verdict {
@@ -24,7 +37,9 @@ export class Verdict {
     readonly sessionId?: string,
     readonly mode = 'shadow',
     /** This check stopped the call (enforce mode, and a DENY or a fail-closed outage). */
-    readonly blocked = false
+    readonly blocked = false,
+    /** Rules an approval let the call past. */
+    readonly exceptedRules: ExceptedRule[] = []
   ) {}
 
   with(changes: Partial<Pick<Verdict, 'sessionId' | 'mode' | 'blocked'>>): Verdict {
@@ -39,13 +54,30 @@ export class Verdict {
       this.latencyMs,
       changes.sessionId ?? this.sessionId,
       changes.mode ?? this.mode,
-      changes.blocked ?? this.blocked
+      changes.blocked ?? this.blocked,
+      this.exceptedRules
     );
   }
 
   /** A rule denied the call (whether or not it was enforced). */
   get denied(): boolean {
     return this.decision === 'DENY';
+  }
+
+  /** The matched rules that deny until somebody approves. */
+  get approvalRules(): RuleMatch[] {
+    return this.matchedRules.filter((r) => r.requiresApproval === true);
+  }
+
+  /**
+   * The call was denied, and an approval would let it through: every rule that denied
+   * it is one that asks for approval. False when any rule denies outright, since no
+   * approval gets past that one.
+   */
+  get requiresApproval(): boolean {
+    if (!this.denied) return false;
+    const denying = this.matchedRules.filter((r) => r.action === 'DENY');
+    return denying.length > 0 && denying.every((r) => r.requiresApproval === true);
   }
 
   /** Darkhunt did not answer (timeout, network, HTTP error, no tenant). */
@@ -64,6 +96,11 @@ export class Verdict {
 
 /** What to show in place of whatever `verdict` blocked. */
 export function refusal(verdict: Verdict): string {
+  const text = blockedText(verdict);
+  return verdict.requiresApproval ? `${text} It needs approval.` : text;
+}
+
+function blockedText(verdict: Verdict): string {
   switch (verdict.stage) {
     case 'INPUT':
       return `Blocked by Darkhunt: ${verdict.reason}. The request was not processed.`;

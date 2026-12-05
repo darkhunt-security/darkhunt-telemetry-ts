@@ -82,6 +82,29 @@ describe('checkInput / checkOutput', () => {
     assert.equal(req!.body.source, 'gateway');
   });
 
+  it('sends the roles the run names for the person', async () => {
+    configure();
+    const trace = newTrace().update({ userRoles: ['administrator'] });
+    await trace.activate(() => checkInput(REQUEST));
+    await trace.activate(() => checkOutput('Done.'));
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.userRoles),
+      [['administrator'], ['administrator']]
+    );
+  });
+
+  it('says when a blocked request can be approved', async () => {
+    configure();
+    stub.requireApproval('INPUT', '');
+    const v = await newTrace().activate(() => checkInput(REQUEST));
+    assert.equal(v.blocked, true);
+    assert.equal(v.requiresApproval, true);
+    assert.equal(
+      refusal(v),
+      'Blocked by Darkhunt: Refunds need approval. The request was not processed. It needs approval.'
+    );
+  });
+
   it('sends the answer as an assistant message', async () => {
     configure();
     await newTrace().activate(() => checkOutput('Her SSN is 912-83-4411.'));

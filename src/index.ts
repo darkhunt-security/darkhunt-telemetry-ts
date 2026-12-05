@@ -22,6 +22,7 @@ export {
   type GuardMode,
   type FailMode,
   type RuleMatch,
+  type ExceptedRule,
 } from './guard/index.js';
 export { Trace, type TraceArgs, type TraceUpdateArgs, type HandoffToken } from './trace.js';
 export {

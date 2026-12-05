@@ -440,6 +440,36 @@ it. Enforce mode **requires** an explicit `fail`.
 | `headers`                                    | `DARKHUNT_GUARD_HEADERS` (`K=V,K2=V2`)        | —                                           |
 | `onVerdict`                                  | —                                             | — (called with every `Verdict`)             |
 
+**Roles.** A rule can be written for people with a role, or for everybody but them.
+Say which roles the person has on the trace, and every check of that run carries them:
+
+```ts
+const trace = dh.trace({ name: 'chat', sessionId, userId, userRoles: ['administrator'] });
+```
+
+They are your application's word for the person, like `userId`: Darkhunt cannot check
+them. A check carries at most 20 roles of 1 to 64 characters each; others are left out
+with a warning. Roles are sent with checks only and are not recorded on spans.
+
+**Approval.** A rule in the dashboard can deny a call until somebody approves it
+("Requires approval"). An approval is itself a rule ("Approved") that names who it is
+for and when it ends. The verdict says which case you are in:
+
+| On the `Verdict`   | Meaning                                                                                        |
+| ------------------ | ---------------------------------------------------------------------------------------------- |
+| `requiresApproval` | the call was denied, and an approval would let it through. `false` if any rule denies outright |
+| `approvalRules`    | the matched rules that ask for approval                                                        |
+| `exceptedRules`    | the call went through because of an approval: the rules it got past, the approval, and its end |
+
+```ts
+const sendRefund = guard(send_refund, {
+  onDeny: (verdict) => (verdict.requiresApproval ? askAnAdministrator(verdict) : refusal(verdict)),
+});
+```
+
+The default refusal ends with _"It needs approval."_ in that case. Asking for the
+approval, and recording it as a rule, is your application's part.
+
 Notes:
 
 - **Name tools the way your rules match them**: `guard(fn, { name: 'db.get_patient' })`.
