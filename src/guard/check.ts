@@ -3,6 +3,7 @@
  * the verdict as a `guardrail` span. Shared by {@link guard} and the AGT plug-in.
  */
 
+import { isSpanContextValid } from '@opentelemetry/api';
 import { Span, safeJsonStringify } from '../span.js';
 import type { Trace } from '../trace.js';
 import type { Metadata } from '../types.js';
@@ -70,6 +71,17 @@ export function rolesToSend(roles: unknown): string[] | undefined {
   return usable.length > 0 ? usable.slice(0, MAX_ROLES) : undefined;
 }
 
+/**
+ * Where a check is recorded, as `/verify` takes it: the trace, and the check's own
+ * `guardrail` span. Darkhunt keeps them with the decision, which is what ties a rule
+ * event to its place in the trace. Empty for a check that is not recorded.
+ */
+export function placeOf(g: Span | undefined): { traceId?: string; spanId?: string } {
+  const recorded = g?.otel.spanContext();
+  if (recorded === undefined || !isSpanContextValid(recorded)) return {};
+  return { traceId: recorded.traceId, spanId: recorded.spanId };
+}
+
 /** Whether a verdict stops the call under this configuration. */
 export function blocks(config: GuardConfig, verdict: Verdict): boolean {
   if (config.mode !== 'enforce') return false;
@@ -130,6 +142,7 @@ export async function check(request: CheckRequest): Promise<Verdict> {
   const g = request.recordUnder?.span(`darkhunt.guard.${stage.toLowerCase()}`, {
     observationType: 'guardrail',
   });
+  Object.assign(body, placeOf(g));
   let verdict: Verdict;
   if (!tenant) {
     warnOnce('no-tenant', 'darkhunt guard: no tenant id (DARKHUNT_TENANT_ID); checks are skipped');

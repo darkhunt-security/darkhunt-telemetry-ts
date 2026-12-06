@@ -12,6 +12,8 @@ export interface RecordedRequest {
   body: {
     stage: string;
     sessionId?: string;
+    traceId?: string;
+    spanId?: string;
     userId?: string;
     userRoles?: string[];
     source?: string;

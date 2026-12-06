@@ -407,7 +407,8 @@ await trace.activate(() => runAgent()); // the run the checks belong to (session
 It wraps the function itself, so it works with any framework (or none). The
 guarded function is **always async**, because the checks are network calls. Each
 check is recorded as a `guardrail` span under the tool's span; an existing span
-for the same tool is reused rather than nested.
+for the same tool is reused rather than nested. The request carries that span's id
+and its trace id, so the rule event in Darkhunt points at its place in the trace.
 
 **Arguments sent.** By default this is the **first argument** when it is a plain
 object, which is the usual tool-input shape: later arguments are typically

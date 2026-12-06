@@ -20,7 +20,7 @@
  */
 
 import { currentObservation } from '../current.js';
-import { blocks, recordVerdict, rolesToSend, traceOf, warnOnce } from './check.js';
+import { blocks, placeOf, recordVerdict, rolesToSend, traceOf, warnOnce } from './check.js';
 import { verify } from './client.js';
 import { getGuardConfig, type GuardConfig } from './config.js';
 import { Verdict, type Stage } from './verdict.js';
@@ -86,6 +86,7 @@ async function checkContent(
     observationType: 'guardrail',
     input: body.messages,
   });
+  Object.assign(body, placeOf(g));
   let verdict: Verdict;
   if (!tenant) {
     warnOnce('no-tenant', 'darkhunt guard: no tenant id (DARKHUNT_TENANT_ID); checks are skipped');
