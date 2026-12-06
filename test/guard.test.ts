@@ -262,6 +262,20 @@ describe('guard', () => {
     assert.equal(tool!.attributes[META + 'guard.executed'], false);
   });
 
+  it('sends each check the trace and the span it is recorded as', async () => {
+    configure();
+    const trace = newTrace();
+    await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.end();
+    const [before] = byName(mem.exporter, 'darkhunt.guard.tool_call');
+    const [after] = byName(mem.exporter, 'darkhunt.guard.tool_result');
+    const [pre, post] = stub.requests;
+    assert.equal(pre!.body.traceId, before!.spanContext().traceId);
+    assert.equal(pre!.body.spanId, before!.spanContext().spanId);
+    assert.equal(post!.body.traceId, after!.spanContext().traceId);
+    assert.equal(post!.body.spanId, after!.spanContext().spanId);
+  });
+
   it('reuses an existing span for the same tool instead of nesting a second one', async () => {
     configure();
     const trace = newTrace();
@@ -288,6 +302,9 @@ describe('guard', () => {
     assert.equal(stub.requests[0]!.path, '/api/t/t9/verify');
     assert.equal(stub.requests[0]!.body.applicationId, 'app9');
     assert.equal(stub.requests[0]!.body.sessionId, undefined);
+    // Nothing is recorded, so there is no place in a trace to name.
+    assert.equal(stub.requests[0]!.body.traceId, undefined);
+    assert.equal(stub.requests[0]!.body.spanId, undefined);
   });
 
   // --- context and declaration ---

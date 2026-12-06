@@ -132,6 +132,8 @@ describe('checkInput / checkOutput', () => {
     assert.equal(req!.path, '/api/t/t9/verify');
     assert.equal(req!.body.sessionId, 'task-42');
     assert.equal(req!.body.applicationId, 'app9');
+    assert.equal(req!.body.traceId, undefined);
+    assert.equal(req!.body.spanId, undefined);
   });
 
   it('prefers the trace’s session over a given one', async () => {
@@ -206,6 +208,9 @@ describe('checkInput / checkOutput', () => {
     assert.equal(check!.attributes[`${META}guard.stage`], 'OUTPUT');
     assert.equal(check!.attributes[`${META}guard.rule_name`], 'PII in the answer');
     assert.equal(check!.attributes[ATTR.STATUS_MESSAGE], 'Blocked: PII in the answer');
+    // The request names that span, so the rule event can be found in the trace.
+    assert.equal(stub.requests[0]!.body.traceId, check!.spanContext().traceId);
+    assert.equal(stub.requests[0]!.body.spanId, check!.spanContext().spanId);
   });
 
   it('names the stage in refusals and errors', () => {
