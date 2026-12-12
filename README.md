@@ -306,6 +306,48 @@ Use a small, stable set of values (`'research'`, `'deal-scoring'`) — never a r
 id or anything derived from user input. Each distinct value is a permanent topology
 node.
 
+### One run recorded by several processes
+
+A run is normally one `dh.trace(...)`, held by the process that opened it until it ends. A
+run whose steps are spread over several processes has no such process: a Temporal workflow's
+activities land on whichever worker is free, and a span cannot be handed from one to another.
+If each opens a trace of its own, one run is recorded as several.
+
+So give the run its token **before** anything is recorded, and hand it to everyone:
+
+```ts
+import { traceToken } from '@darkhunt-security/telemetry';
+
+// 1. Whatever starts the run makes its token. `within` is the upstream it answers, if any.
+//    In a Temporal workflow, import it from '@darkhunt-security/telemetry/temporal/workflow'
+//    and pass uuid4(), which replays to the same value.
+const token = traceToken(crypto.randomUUID(), upstreamToken);
+
+// 2. Each process records its steps under the token. Nothing is held open:
+//    there is no span for the run here, and `end()` does nothing.
+const run = dh.joinTrace({ token, name: 'conversation', sessionId, userId });
+run.generation('model call', { model }).end({ outputMessages, usage });
+
+// 3. Whoever knows when the run began and ended records the run itself, once.
+dh.trace({
+  token,
+  name: 'conversation',
+  sessionId,
+  userId,
+  handoffFrom: [upstreamToken], // nests under it: the token was made within its trace
+  startTime: began,
+}).end();
+```
+
+Every step is then a child of the one run span, whichever process recorded it and in
+whichever order they were sent.
+
+- Pass `name`, `sessionId`, `userId` and the routing fields the same to every `joinTrace` and
+  to the `trace` that closes the run: each step carries what its own process said.
+- Record the run itself **exactly once**. Until it is, its steps have a parent that was not
+  sent yet; a run that is never closed leaves them without one.
+- `traceToken` only computes: the same seed gives the same token, so a retry names the same run.
+
 ### What the graph shows — and how each shows up
 
 | You'll see…                               | …when                                                                                                                                                      |

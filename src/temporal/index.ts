@@ -9,5 +9,6 @@
 // only `@temporalio/workflow`), which is what `workflowInterceptorModules` points at.
 
 export { HANDOFF_HEADER, HANDOFF_META, childArgs } from './handoff-header.js';
+export { traceToken } from '../token.js';
 export { handoffWorkflowInterceptors } from './workflow-interceptors.js';
 export { currentHandoff, handoffActivityInterceptors } from './activity-interceptors.js';

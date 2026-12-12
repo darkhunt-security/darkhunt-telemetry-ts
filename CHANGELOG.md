@@ -45,6 +45,15 @@ is a breaking change to the public API.
   `verdict.blocked`; `refusal(verdict)` gives the text to show instead, and
   `{ sessionId }` files a check made outside a trace. `refusal` and
   `DarkhuntBlockedError` now name all four stages.
+- **One run recorded by several processes.** For a run whose steps are spread over
+  several processes, such as a Temporal workflow's activities on several workers:
+  - **`traceToken(seed, within?)`** makes the run's token before anything is recorded
+    (also at `./temporal` and `./temporal/workflow`). It only computes, so a workflow
+    can call it with `uuid4()`.
+  - **`dh.joinTrace({ token, ... })`** records steps under the token and no span for
+    the run: the process holds nothing open, and `end()` does nothing.
+  - **`dh.trace({ token, ... })`** records the run itself with the ids the token
+    names, so the steps the others recorded are its children.
 - **`trace.activate(fn)`** runs `fn` with the trace as the current run without
   ending it, and **`currentObservation()`** returns that run. Every `Trace` /
   `Span` now records itself in its own OTel context. `Span` gains read-only

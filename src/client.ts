@@ -5,7 +5,8 @@ import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic
 import pkg from '../package.json' with { type: 'json' };
 import { DarkhuntSpanExporter } from './exporter.js';
 import { registerOtelContextGlobals } from './otel-globals.js';
-import { Trace, type TraceArgs } from './trace.js';
+import { idGenerator } from './ids.js';
+import { Trace, type JoinTraceArgs, type TraceArgs } from './trace.js';
 
 const LIB_NAME = 'darkhunt-telemetry';
 const LIB_VERSION = pkg.version;
@@ -168,7 +169,32 @@ export class DarkhuntTelemetry {
   }
 
   trace(args: TraceArgs = {}): Trace {
-    const merged: TraceArgs = {
+    return new Trace(this.tracerInUse(), this.withDefaults(args));
+  }
+
+  /**
+   * A share of a run that several processes record, known by a token made with
+   * {@link traceToken} before any of them began.
+   *
+   * What is recorded on the returned trace hangs under the token, and nothing is
+   * recorded for the trace itself: `end()` does nothing, so the process holds
+   * nothing open between two steps and can stop at any moment. Whoever knows when
+   * the run began and ended records the trace, with `trace({ token })`.
+   *
+   * Pass who and what the run is for (`sessionId`, `userId`, the routing fields)
+   * the same in every process: each step carries what its own process said.
+   */
+  joinTrace(args: JoinTraceArgs): Trace {
+    return Trace.join(this.tracerInUse(), this.withDefaults(args));
+  }
+
+  private tracerInUse(): Tracer {
+    return this._enabled && this.tracer ? this.tracer : otTrace.getTracer(LIB_NAME, LIB_VERSION);
+  }
+
+  /** The args with this client's defaults behind them. Throws when routing is missing. */
+  private withDefaults<T extends TraceArgs>(args: T): T {
+    const merged: T = {
       ...args,
       tenantId: args.tenantId ?? this._tenantId,
       workspaceId: args.workspaceId ?? this._workspaceId,
@@ -183,10 +209,7 @@ export class DarkhuntTelemetry {
     requireField(merged.applicationId, 'applicationId', 'DARKHUNT_APPLICATION_ID');
     // assessmentRunId is optional — used internally by Darkhunt assessment
     // workflows. Production tracing does not need to set it.
-
-    const tracer =
-      this._enabled && this.tracer ? this.tracer : otTrace.getTracer(LIB_NAME, LIB_VERSION);
-    return new Trace(tracer, merged);
+    return merged;
   }
 
   async flush(): Promise<void> {
@@ -235,6 +258,8 @@ export class DarkhuntTelemetry {
 
     this.provider = new NodeTracerProvider({
       resource,
+      // Lets a trace be opened with the token it was given beforehand (ids.ts).
+      idGenerator,
       spanProcessors: [
         new BatchSpanProcessor(exporter, {
           maxExportBatchSize: opts.flushAt,

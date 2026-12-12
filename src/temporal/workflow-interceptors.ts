@@ -124,3 +124,6 @@ export const interceptors: WorkflowInterceptorsFactory = handoffWorkflowIntercep
 // the deterministic bundler) can author per-edge overrides with `childArgs` and reference the
 // header/meta keys, without a local copy. `handoff-header.ts` is pure JS + constants.
 export { childArgs, HANDOFF_HEADER, HANDOFF_META } from './handoff-header.js';
+// Likewise pure: a workflow makes the token of a run its activities record on
+// several workers, from `uuid4()`, which replays to the same value.
+export { traceToken } from '../token.js';
