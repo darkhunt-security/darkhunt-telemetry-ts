@@ -24,7 +24,16 @@ export {
   type RuleMatch,
   type ExceptedRule,
 } from './guard/index.js';
-export { Trace, type TraceArgs, type TraceUpdateArgs, type HandoffToken } from './trace.js';
+export {
+  Trace,
+  type TraceArgs,
+  type JoinTraceArgs,
+  type TraceUpdateArgs,
+  type HandoffToken,
+} from './trace.js';
+// The token of a run several processes record, made before any of them begins.
+// Also at the `./temporal/workflow` subpath, for a workflow to make one.
+export { traceToken } from './token.js';
 export {
   Span,
   Generation,

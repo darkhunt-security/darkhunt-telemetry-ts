@@ -1,6 +1,7 @@
 import {
   ROOT_CONTEXT,
   context as otContext,
+  diag,
   propagation,
   trace as otTrace,
   type Context,
@@ -11,6 +12,7 @@ import {
 } from '@opentelemetry/api';
 import { ATTR } from './attributes.js';
 import { OBSERVATION_KEY } from './current.js';
+import { startSpanAs } from './ids.js';
 import {
   ActiveChildHost,
   applyMetadataAttrs,
@@ -22,6 +24,7 @@ import {
   type GenerationOptions,
   type SpanOptions,
 } from './span.js';
+import { tokenIds, type TokenIds } from './token.js';
 import type { Metadata, ObservationType } from './types.js';
 
 /**
@@ -61,8 +64,34 @@ function toHandoffContexts(handoffFrom?: Array<HandoffToken | Context>): Context
   return out;
 }
 
+/** What a trace's token says. A token that says nothing is the caller's mistake. */
+function idsOf(token: HandoffToken): TokenIds {
+  const ids = tokenIds(token);
+  if (ids === undefined) {
+    throw new TypeError(
+      'DarkhuntTelemetry: `token` is not the token of a trace. Make one with traceToken().'
+    );
+  }
+  return ids;
+}
+
 export interface TraceArgs {
   name?: string;
+  /**
+   * The token this trace is known by, made with {@link traceToken} before the trace
+   * is recorded: {@link Trace.handoffToken} returns it.
+   *
+   * It is for a run that several processes record. Each records its steps under the
+   * token with {@link DarkhuntTelemetry.joinTrace}, and none of them holds the trace
+   * while the others work. The one that knows when the run began and ended records
+   * the trace itself, with this, a `startTime` and `end()`: the steps the others
+   * recorded are then its children, whichever was sent first.
+   *
+   * The trace is in the token's trace. Its root nests under `handoffFrom[0]` when
+   * that is in the same trace, as it is for a token made `within` it. An upstream in
+   * another trace stays an `agent_handoff` link and is not the parent.
+   */
+  token?: HandoffToken;
   /**
    * Routing fields. Required for spans to actually be routed and ingested.
    * Optional here because {@link DarkhuntTelemetry.trace} merges in defaults
@@ -164,6 +193,20 @@ export interface TraceArgs {
   startTime?: TimeInput;
 }
 
+/**
+ * What a process says of a run it records a share of: who and what the run is for,
+ * which every step it records carries. What only the trace's own span says, such as
+ * its input, its links and when it began, belongs to the process that records the
+ * trace itself.
+ */
+export type JoinTraceArgs = Omit<
+  TraceArgs,
+  'token' | 'links' | 'handoffFrom' | 'observationType' | 'input' | 'output' | 'startTime'
+> & {
+  /** The run's token, from {@link traceToken}. */
+  token: HandoffToken;
+};
+
 export interface TraceUpdateArgs {
   name?: string;
   tenantId?: string;
@@ -192,7 +235,8 @@ export interface TraceUpdateArgs {
 
 export class Trace extends ActiveChildHost {
   private readonly tracer: Tracer;
-  private readonly rootSpan: OtelSpan;
+  /** Undefined for a share of a trace that is recorded elsewhere. */
+  private readonly rootSpan: OtelSpan | undefined;
   private readonly rootContext: Context;
   private _name?: string;
   private _tenantId: string;
@@ -212,7 +256,16 @@ export class Trace extends ActiveChildHost {
   private _input?: unknown;
   private _output?: unknown;
 
-  constructor(tracer: Tracer, args: TraceArgs) {
+  /**
+   * A share of a trace that another process records: see
+   * {@link DarkhuntTelemetry.joinTrace}.
+   */
+  static join(tracer: Tracer, args: JoinTraceArgs): Trace {
+    return new Trace(tracer, args, true);
+  }
+
+  /** @param joined internal: use {@link Trace.join}. */
+  constructor(tracer: Tracer, args: TraceArgs, joined = false) {
     super();
     this.tracer = tracer;
     this._name = args.name;
@@ -235,6 +288,18 @@ export class Trace extends ActiveChildHost {
     this._observationType = args.observationType ?? 'agent';
     this._input = args.input;
     this._output = args.output;
+
+    const ids = args.token === undefined ? undefined : idsOf(args.token);
+    if (joined) {
+      if (ids === undefined) throw new TypeError('DarkhuntTelemetry: joinTrace needs a `token`.');
+      // No span of its own: the trace's span is recorded by another process. What is
+      // recorded here hangs under the span the token names.
+      this.rootSpan = undefined;
+      this.rootContext = otTrace
+        .setSpanContext(ROOT_CONTEXT, { ...ids, isRemote: true })
+        .setValue(OBSERVATION_KEY, this);
+      return;
+    }
 
     const rootOptions: OtelSpanOptions = {};
     if (args.startTime !== undefined) rootOptions.startTime = args.startTime;
@@ -261,13 +326,30 @@ export class Trace extends ActiveChildHost {
     // running beneath it). Upstreams stay `agent_handoff` LINKS above — which is what
     // topology reconstruction resolves edges from — so only the cross-agent
     // parentSpanId chain is given up, not the edge.
-    const parentContext =
+    //
+    // AND when a `token` names another trace than the parent's. A span is in its
+    // parent's trace, and the steps other processes recorded under the token are in
+    // the token's: nested under that parent, the root would leave them behind.
+    let parentContext =
       this._agent !== undefined ? ROOT_CONTEXT : (handoffContexts[0] ?? otContext.active());
-    this.rootSpan = tracer.startSpan(
-      args.name ?? 'trace',
-      Object.keys(rootOptions).length > 0 ? rootOptions : undefined,
-      parentContext
-    );
+    if (ids !== undefined && otTrace.getSpanContext(parentContext)?.traceId !== ids.traceId) {
+      parentContext = ROOT_CONTEXT;
+    }
+    const name = args.name ?? 'trace';
+    const options = Object.keys(rootOptions).length > 0 ? rootOptions : undefined;
+    this.rootSpan =
+      ids === undefined
+        ? tracer.startSpan(name, options, parentContext)
+        : startSpanAs(tracer, ids, name, options, parentContext);
+    if (
+      ids !== undefined &&
+      this.rootSpan.isRecording() &&
+      this.rootSpan.spanContext().spanId !== ids.spanId
+    ) {
+      // A tracer that is not this SDK's: what was recorded under the token by
+      // others is not under this span.
+      diag.warn("darkhunt-telemetry: this tracer does not take a trace's token; it is ignored");
+    }
     // The trace is also the current observation wherever its context is active.
     this.rootContext = otTrace
       .setSpan(parentContext, this.rootSpan)
@@ -390,12 +472,13 @@ export class Trace extends ActiveChildHost {
     if (args.environment !== undefined) this._environment = args.environment;
     if (args.observationType !== undefined) this._observationType = args.observationType;
     if (args.output !== undefined) this._output = args.output;
-    this.applyTraceAttrs(this.rootSpan);
+    if (this.rootSpan !== undefined) this.applyTraceAttrs(this.rootSpan);
     return this;
   }
 
+  /** Ends the trace's span. A share of a trace recorded elsewhere has none to end. */
   end(endTime?: TimeInput): void {
-    this.rootSpan.end(endTime);
+    this.rootSpan?.end(endTime);
   }
 
   /** Emit an input/output attribute on the root span (mirrors Span.setIo). */
