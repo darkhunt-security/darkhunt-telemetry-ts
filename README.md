@@ -27,6 +27,26 @@ It can also **enforce**: [`guard()`](#guard-tool-calls-guard) asks Darkhunt befo
 >
 > In either, start your prompt with _"Use the darkhunt-telemetry-integration skill."_
 
+### Added the Darkhunt marketplace from this repository?
+
+Earlier versions of this README had you add the marketplace from `darkhunt-security/darkhunt-telemetry-ts`. It is called `darkhunt`, the same as the new catalogue, so adding `darkhunt-security/darkhunt` fails with _"its source doesn't match its extraKnownMarketplaces entry"_ (Claude Code) or _"already added from a different source"_ (Codex). Keep the marketplace you have. To get `darkhunt-guard` from it, refresh it first, in a terminal.
+
+Claude Code:
+
+```bash
+claude plugin marketplace update darkhunt
+claude plugin install darkhunt-guard@darkhunt
+```
+
+Codex:
+
+```bash
+codex plugin marketplace upgrade darkhunt
+codex plugin add darkhunt-guard@darkhunt
+```
+
+Then start a new session and run `/darkhunt-guard:setup`. Don't remove the marketplace to switch to the new one: in Claude Code that also uninstalls the plugins you got from it and deletes their saved options.
+
 ---
 
 ## Get started
@@ -391,6 +411,7 @@ Every option resolves as **constructor argument > env var > default**. The most 
 | `enabled`         | `DARKHUNT_ENABLED`                            | `true`                              |
 | `flushAt`         | `DARKHUNT_FLUSH_AT`                           | `20` records                        |
 | `flushIntervalMs` | `DARKHUNT_FLUSH_INTERVAL`                     | `5s`                                |
+| `idGenerator`     | _(none)_                                      | random ids                          |
 
 > **Setting `baseUrl` for a non-prod environment.** It must be the **ingest API
 > host**, not the dashboard, **and include the `/trace-hub` path** — the SDK posts
@@ -414,6 +435,13 @@ Every option resolves as **constructor argument > env var > default**. The most 
 > **Several agents in one process?** Use [`agent`](#several-agents-in-one-process)
 > on the trace instead — it names the topology node per trace, so one shared
 > client can still surface each logical agent as its own node.
+
+> **Ids of your own.** `idGenerator` takes an OpenTelemetry `IdGenerator`, which makes
+> this client's trace and span ids. Derive them from your source records when the same
+> records may be sent twice, so that a second copy has the same ids as the first. Ids
+> must be 32 (trace) and 16 (span) lowercase hex digits and not all zeros. A trace
+> opened with a `token` keeps the ids the token names. The option applies only to the
+> tracer this client builds, not to a disabled client or a tracer of your own.
 
 Full table, all routing-field env vars, and per-option behavior: [docs.darkhunt.ai/darkhunt-ai-security/sdks/typescript#configuration](https://docs.darkhunt.ai/darkhunt-ai-security/sdks/typescript#configuration).
 

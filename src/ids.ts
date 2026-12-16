@@ -3,36 +3,41 @@
 //
 // OpenTelemetry gives a span its ids when it starts and takes none from the
 // caller. It does ask the provider's id generator for them, so the generator here
-// hands out the ids that were asked for, once, and random ones the rest of the time.
+// hands out the ids that were asked for, once, and the client's own the rest of the
+// time: random ones, unless it was given an `idGenerator`.
 
 import type { Context, Span, SpanOptions, Tracer } from '@opentelemetry/api';
 import { RandomIdGenerator, type IdGenerator } from '@opentelemetry/sdk-trace-base';
 
-const random = new RandomIdGenerator();
-
 // The ids of the span being started by `startSpanAs`. Starting a span is
-// synchronous, so nothing else can ask for an id in between.
+// synchronous, so nothing else can ask for an id in between, and every client can
+// share it.
 let asked: { traceId?: string; spanId?: string } | undefined;
 
-/** The id generator of every tracer provider this SDK builds. */
-export const idGenerator: IdGenerator = {
-  generateTraceId(): string {
-    const traceId = asked?.traceId;
-    if (asked === undefined || traceId === undefined) return random.generateTraceId();
-    asked.traceId = undefined;
-    return traceId;
-  },
-  generateSpanId(): string {
-    const spanId = asked?.spanId;
-    if (asked === undefined || spanId === undefined) return random.generateSpanId();
-    asked.spanId = undefined;
-    return spanId;
-  },
-};
+/**
+ * The id generator of a tracer provider this SDK builds: the ids asked for with
+ * {@link startSpanAs} come first, `own` makes all the others.
+ */
+export function idGeneratorFor(own: IdGenerator = new RandomIdGenerator()): IdGenerator {
+  return {
+    generateTraceId(): string {
+      const traceId = asked?.traceId;
+      if (asked === undefined || traceId === undefined) return own.generateTraceId();
+      asked.traceId = undefined;
+      return traceId;
+    },
+    generateSpanId(): string {
+      const spanId = asked?.spanId;
+      if (asked === undefined || spanId === undefined) return own.generateSpanId();
+      asked.spanId = undefined;
+      return spanId;
+    },
+  };
+}
 
 /**
  * Starts a span with the given ids. Only a tracer whose provider uses
- * {@link idGenerator} takes them: any other gives the span ids of its own.
+ * {@link idGeneratorFor} takes them: any other gives the span ids of its own.
  */
 export function startSpanAs(
   tracer: Tracer,

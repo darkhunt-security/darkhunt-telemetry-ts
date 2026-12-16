@@ -15,7 +15,7 @@ import {
 
 import { DarkhuntTelemetry } from '../src/client.js';
 import { currentObservation } from '../src/current.js';
-import { idGenerator } from '../src/ids.js';
+import { idGeneratorFor } from '../src/ids.js';
 import { traceToken } from '../src/index.js';
 import { registerOtelContextGlobals } from '../src/otel-globals.js';
 import { ATTR } from '../src/attributes.js';
@@ -37,7 +37,7 @@ function oneProcess() {
   const exporter = new InMemorySpanExporter();
   const provider = new BasicTracerProvider({
     spanProcessors: [new SimpleSpanProcessor(exporter)],
-    idGenerator,
+    idGenerator: idGeneratorFor(),
   });
   return { exporter, tracer: provider.getTracer('test') };
 }

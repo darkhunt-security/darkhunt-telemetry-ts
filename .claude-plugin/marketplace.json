@@ -17,6 +17,20 @@
         "email": "support@darkhunt.ai"
       },
       "homepage": "https://github.com/darkhunt-security/darkhunt-telemetry-ts"
+    },
+    {
+      "name": "darkhunt-guard",
+      "description": "Captures complete coding-agent sessions — thinking, tool calls and results, the span DAG and subagent topology — and enforces policy at PreToolUse. Capture is on by default; enforcement ships off and is enabled per rule.",
+      "source": {
+        "source": "npm",
+        "package": "@darkhunt-security/endpoint-claude-code"
+      },
+      "category": "security",
+      "author": {
+        "name": "Darkhunt Limited",
+        "email": "support@darkhunt.ai"
+      },
+      "homepage": "https://www.npmjs.com/package/@darkhunt-security/endpoint-claude-code"
     }
   ]
 }
