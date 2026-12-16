@@ -54,6 +54,10 @@ is a breaking change to the public API.
     the run: the process holds nothing open, and `end()` does nothing.
   - **`dh.trace({ token, ... })`** records the run itself with the ids the token
     names, so the steps the others recorded are its children.
+- **`idGenerator` option on `DarkhuntTelemetry`.** An OpenTelemetry `IdGenerator`
+  (type exported) that makes this client's trace and span ids, so they can be derived
+  from the source records and sending the same records again gives the same ids. A trace
+  opened with a `token` keeps the ids the token names. Ids stay random when it is left out.
 - **`trace.activate(fn)`** runs `fn` with the trace as the current run without
   ending it, and **`currentObservation()`** returns that run. Every `Trace` /
   `Span` now records itself in its own OTel context. `Span` gains read-only
