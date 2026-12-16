@@ -27,6 +27,26 @@ It can also **enforce**: [`guard()`](#guard-tool-calls-guard) asks Darkhunt befo
 >
 > In either, start your prompt with _"Use the darkhunt-telemetry-integration skill."_
 
+### Added the Darkhunt marketplace from this repository?
+
+Earlier versions of this README had you add the marketplace from `darkhunt-security/darkhunt-telemetry-ts`. It is called `darkhunt`, the same as the new catalogue, so adding `darkhunt-security/darkhunt` fails with _"its source doesn't match its extraKnownMarketplaces entry"_ (Claude Code) or _"already added from a different source"_ (Codex). Keep the marketplace you have. To get `darkhunt-guard` from it, refresh it first, in a terminal.
+
+Claude Code:
+
+```bash
+claude plugin marketplace update darkhunt
+claude plugin install darkhunt-guard@darkhunt
+```
+
+Codex:
+
+```bash
+codex plugin marketplace upgrade darkhunt
+codex plugin add darkhunt-guard@darkhunt
+```
+
+Then start a new session and run `/darkhunt-guard:setup`. Don't remove the marketplace to switch to the new one: in Claude Code that also uninstalls the plugins you got from it and deletes their saved options.
+
 ---
 
 ## Get started
