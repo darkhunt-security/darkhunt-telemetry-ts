@@ -1,11 +1,15 @@
 import { diag, trace as otTrace, type Tracer } from '@opentelemetry/api';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BatchSpanProcessor, NodeTracerProvider } from '@opentelemetry/sdk-trace-node';
+import {
+  BatchSpanProcessor,
+  NodeTracerProvider,
+  type IdGenerator,
+} from '@opentelemetry/sdk-trace-node';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
 import pkg from '../package.json' with { type: 'json' };
 import { DarkhuntSpanExporter } from './exporter.js';
 import { registerOtelContextGlobals } from './otel-globals.js';
-import { idGenerator } from './ids.js';
+import { idGeneratorFor } from './ids.js';
 import { Trace, type JoinTraceArgs, type TraceArgs } from './trace.js';
 
 const LIB_NAME = 'darkhunt-telemetry';
@@ -73,6 +77,20 @@ export interface DarkhuntTelemetryOptions {
    * {@link registerOtelContextGlobals}.
    */
   registerContextManager?: boolean;
+  /**
+   * Makes the trace and span ids of this client, in place of random ones. Use it to
+   * derive ids from the source records, so that recording the same records again
+   * gives the same spans instead of a second copy.
+   *
+   * It must follow OpenTelemetry's `IdGenerator` contract: 32 and 16 lowercase hex
+   * digits, never all zeros, and an id that repeats only for the same span.
+   *
+   * A trace opened with a {@link TraceArgs.token} still takes its ids from the token;
+   * this generator makes the ids of the spans under it. It belongs to this client
+   * only, and to the tracer the client builds: a disabled client, and a
+   * {@link Trace} made with a tracer of your own, do not use it.
+   */
+  idGenerator?: IdGenerator;
   /**
    * Default routing fields applied to every trace from this client. Set them
    * once here and {@link DarkhuntTelemetry.trace} calls only need to pass
@@ -158,6 +176,7 @@ export class DarkhuntTelemetry {
         flushIntervalMs:
           options.flushIntervalMs ?? toFloat(process.env.DARKHUNT_FLUSH_INTERVAL, 5) * 1000,
         timeoutMs: options.timeoutMs ?? toFloat(process.env.DARKHUNT_TIMEOUT, 10) * 1000,
+        idGenerator: options.idGenerator,
       });
       activeInstances.add(this);
       ensureBeforeExitHandler();
@@ -243,6 +262,7 @@ export class DarkhuntTelemetry {
     flushAt: number;
     flushIntervalMs: number;
     timeoutMs: number;
+    idGenerator?: IdGenerator;
   }): void {
     const resource = resourceFromAttributes({
       [ATTR_SERVICE_NAME]: opts.serviceName,
@@ -259,7 +279,7 @@ export class DarkhuntTelemetry {
     this.provider = new NodeTracerProvider({
       resource,
       // Lets a trace be opened with the token it was given beforehand (ids.ts).
-      idGenerator,
+      idGenerator: idGeneratorFor(opts.idGenerator),
       spanProcessors: [
         new BatchSpanProcessor(exporter, {
           maxExportBatchSize: opts.flushAt,

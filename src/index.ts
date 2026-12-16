@@ -1,4 +1,6 @@
 export { DarkhuntTelemetry, type DarkhuntTelemetryOptions } from './client.js';
+// OpenTelemetry's own type, for writing the `idGenerator` option without depending on it.
+export type { IdGenerator } from '@opentelemetry/sdk-trace-node';
 export { registerOtelContextGlobals } from './otel-globals.js';
 export { currentObservation } from './current.js';
 // Darkhunt enforcement on tool calls, the request and the answer (also at the
