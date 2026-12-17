@@ -510,6 +510,12 @@ export class Span extends ActiveChildHost {
 
 export interface GenerationOptions extends SpanOptions {
   model?: string;
+  /**
+   * Who served the model, sent as `gen_ai.provider.name`. Use the OpenTelemetry names where one
+   * exists: `openai`, `anthropic`, `aws.bedrock`, `gcp.vertex_ai`, `azure.ai.openai`. Leave it
+   * out when unknown.
+   */
+  modelProvider?: string;
   modelParameters?: Record<string, unknown>;
   usage?: Usage;
   cost?: Cost;
@@ -520,6 +526,8 @@ export interface GenerationOptions extends SpanOptions {
 
 export interface GenerationUpdateOptions extends SpanUpdateOptions {
   model?: string;
+  /** See {@link GenerationOptions.modelProvider}. */
+  modelProvider?: string;
   modelParameters?: Record<string, unknown>;
   usage?: Usage;
   cost?: Cost;
@@ -530,6 +538,8 @@ export interface GenerationUpdateOptions extends SpanUpdateOptions {
 
 export interface GenerationEndOptions extends SpanEndOptions {
   model?: string;
+  /** See {@link GenerationOptions.modelProvider}. */
+  modelProvider?: string;
   usage?: Usage;
   cost?: Cost;
 }
@@ -554,6 +564,7 @@ export class Generation extends Span {
 
     const opts = args.options ?? {};
     if (opts.model) this.setModel(opts.model);
+    this.setStringAttr(GEN_AI.PROVIDER_NAME, opts.modelProvider);
     this.setJsonAttr(ATTR.MODEL_PARAMETERS, opts.modelParameters);
     if (opts.usage) this.setUsage(opts.usage);
     if (opts.cost) this.setCost(opts.cost);
@@ -570,6 +581,7 @@ export class Generation extends Span {
   override update(options: GenerationUpdateOptions): this {
     super.update(options);
     if (options.model) this.setModel(options.model);
+    this.setStringAttr(GEN_AI.PROVIDER_NAME, options.modelProvider);
     this.setJsonAttr(ATTR.MODEL_PARAMETERS, options.modelParameters);
     if (options.usage) this.setUsage(options.usage);
     if (options.cost) this.setCost(options.cost);
@@ -592,6 +604,7 @@ export class Generation extends Span {
       return;
     }
     if (options.model) this.setModel(options.model);
+    this.setStringAttr(GEN_AI.PROVIDER_NAME, options.modelProvider);
     if (options.usage) this.setUsage(options.usage);
     if (options.cost) this.setCost(options.cost);
     super.end(options);

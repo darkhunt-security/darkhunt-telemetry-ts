@@ -678,6 +678,7 @@ These add to the span fields above.
 | SDK option                    | OTel attribute(s) emitted                                                 | trace-hub field              |
 | ----------------------------- | ------------------------------------------------------------------------- | ---------------------------- |
 | `model`                       | `darkhunt.observation.model.name` + `gen_ai.request.model`                | `model.name`                 |
+| `modelProvider`               | `gen_ai.provider.name`                                                    | `model.provider`             |
 | `modelParameters`             | `darkhunt.observation.model.parameters` (JSON)                            | `model.parameters`           |
 | `inputMessages`               | `gen_ai.input.messages` (JSON)                                            | `content.input`              |
 | `outputMessages`              | `gen_ai.output.messages` (JSON)                                           | `content.output`             |
@@ -705,7 +706,6 @@ needs them, fall back to the workaround listed.
 
 | trace-hub field                            | YAML reads                                          | Workaround until SDK supports it                                                                    |
 | ------------------------------------------ | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `model.provider`                           | `gen_ai.system`                                     | Put provider in `metadata.provider` for now                                                         |
 | `tool.name` / `callId` / `parameters`      | `gen_ai.tool.name` / `.call.id` / `.call.arguments` | Use `observationType: 'tool'` + `input` to record tool args; structured tool fields not yet emitted |
 | `environment.osType` / `arch` / `terminal` | `host.name` / `host.arch` / `process.runtime.name`  | OTel resource detectors may auto-populate these in some Node setups; not guaranteed                 |
 

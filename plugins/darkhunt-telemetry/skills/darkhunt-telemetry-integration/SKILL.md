@@ -380,6 +380,7 @@ These add to the span fields above.
 | SDK option                    | trace-hub field              |
 | ----------------------------- | ---------------------------- |
 | `model`                       | `model.name`                 |
+| `modelProvider`               | `model.provider`             |
 | `modelParameters`             | `model.parameters`           |
 | `inputMessages`               | `content.input`              |
 | `outputMessages`              | `content.output`             |
