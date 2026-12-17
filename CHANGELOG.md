@@ -58,6 +58,9 @@ is a breaking change to the public API.
   (type exported) that makes this client's trace and span ids, so they can be derived
   from the source records and sending the same records again gives the same ids. A trace
   opened with a `token` keeps the ids the token names. Ids stay random when it is left out.
+- **`modelProvider` on generations.** Who served the model, sent as `gen_ai.provider.name`.
+  Set it when the generation starts, or with `update()` or `end()`. The dashboard shows it
+  as "Model provider", and the price lookup uses it. Nothing is sent when it is left out.
 - **`trace.activate(fn)`** runs `fn` with the trace as the current run without
   ending it, and **`currentObservation()`** returns that run. Every `Trace` /
   `Span` now records itself in its own OTel context. `Span` gains read-only

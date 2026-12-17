@@ -98,6 +98,7 @@ export async function handleChat(req, res) {
 
   const gen = trace.generation('answer', {
     model: 'claude-opus-4',
+    modelProvider: 'anthropic',
     input: [{ role: 'user', content: req.body.message }],
   });
 
@@ -113,6 +114,8 @@ export async function handleChat(req, res) {
   }
 }
 ```
+
+Add `modelProvider` next to `model` to record who served the model. Use the OpenTelemetry names where one exists (`openai`, `anthropic`, `aws.bedrock`, `gcp.vertex_ai`, `azure.ai.openai`), and leave it out when you don't know. The dashboard shows it as "Model provider", and Darkhunt uses it to look up the price. It can be replaced later but not removed, so if a fallback may serve the call, set it in `end()`.
 
 The three _routing fields_ — `tenantId`, `workspaceId`, `applicationId` — are how the platform partitions data. They're set once on the client in step 2 and inherited by every trace. If any is missing when `dh.trace()` is called, it throws — fail-fast is the design.
 

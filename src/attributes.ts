@@ -46,6 +46,8 @@ export const ATTR = {
 
 export const GEN_AI = {
   REQUEST_MODEL: 'gen_ai.request.model',
+  /** OTel GenAI semantic convention for who served the model. The backend also prices by it. */
+  PROVIDER_NAME: 'gen_ai.provider.name',
   USAGE_INPUT_TOKENS: 'gen_ai.usage.input_tokens',
   USAGE_OUTPUT_TOKENS: 'gen_ai.usage.output_tokens',
   USAGE_CACHE_READ_INPUT_TOKENS: 'gen_ai.usage.cache_read.input_tokens',
