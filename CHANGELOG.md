@@ -39,6 +39,23 @@ is a breaking change to the public API.
     `guard.excepted_rules` and `guard.approved_by`.
   - **AGT:** `DarkhuntPolicy` sends the run's roles too, or `user.roles` from the
     snapshot's `envelope`, and the message of a deny says when it needs approval.
+- **What the caller knows about the situation, in guard checks.** `context` on a trace
+  (`dh.trace({ context: { conversation: 'channel' } })`, `joinTrace`, `trace.update`) is
+  sent with every check of that run, and a rule's condition reads it as `context.<name>`.
+  `configureGuard({ context })` is used when the trace says nothing. What `/verify` would
+  refuse is left out with a warning. Sent with checks only, not recorded on spans.
+- **Rules that mask.** A rule can replace what it finds with a marker and let the rest
+  through.
+  - **`guard()`** uses the masked arguments and the masked result by itself. With your own
+    `args`, the new option `applyArgs` says how masked arguments go back; without it such
+    a rule blocks the call. `applyResult` decides what the caller gets for a masked
+    result, and may refuse it.
+  - **`checkInput` / `checkOutput`** with `acceptsMasked: true` give the masked content as
+    `verdict.masked` and `verdict.maskedText`; without it such a rule blocks.
+  - **Only `enforce` replaces content.** `shadow` records _"Would mask (shadow)"_. An
+    answer that masks without the masked content blocks in `enforce`, whatever `fail` is.
+  - **Recording:** `guard.masked` and `guard.masked_findings` (names, never values), and
+    the masked content instead of the original on the spans the guard opens.
 - **`checkInput` / `checkOutput`** (also at `./guard`) check the request (`INPUT`)
   before the agent sees it and the answer (`OUTPUT`) before the user does, with
   `guard()`'s configuration and `guardrail` spans. The caller acts on

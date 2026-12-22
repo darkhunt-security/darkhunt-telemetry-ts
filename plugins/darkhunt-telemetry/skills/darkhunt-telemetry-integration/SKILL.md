@@ -352,6 +352,7 @@ Set on `client.trace({...})` or as constructor defaults on `new DarkhuntTelemetr
 | `userId`        | no       | `trace.userId`                                                                                                                                                                                                                                    |
 | `userEmail`     | no       | `trace.userEmail`                                                                                                                                                                                                                                 |
 | `userRoles`     | no       | not sent to trace-hub: sent with guard checks only, where a rule's condition can read the person's roles                                                                                                                                          |
+| `context`       | no       | not sent to trace-hub: sent with guard checks only, where a rule's condition reads it as `context.<name>` (`context.conversation==channel`)                                                                                                       |
 | `tags`          | no       | `trace.tags`                                                                                                                                                                                                                                      |
 | `release`       | no       | `trace.version` + `serviceVersion`                                                                                                                                                                                                                |
 | `environment`   | no       | `environment.deployment`                                                                                                                                                                                                                          |
@@ -510,6 +511,11 @@ const sendReferral = tool({
   next to `userId`. Every check of that run carries them; they are not recorded
   on spans. A rule written for a role reads a run that names none as a person
   without it.
+- **Say what rules need to know about the situation.** Pass
+  `context: { conversation: 'channel' }` to `client.trace({...})` or
+  `trace.update({...})`: names of the app's own, which a condition reads as
+  `context.<name>`. Every check of that run carries it; it is not recorded on
+  spans. Never put a secret or the person's text in it.
 - **An existing tool span is reused.** If the code already opens a `tool` span
   for this tool with `startActiveSpan`, the guard puts its `guardrail` spans
   under it.
@@ -525,6 +531,24 @@ const sendReferral = tool({
 A rule can also deny a call until somebody approves it. `verdict.requiresApproval`
 is then true and the default refusal ends with "It needs approval." To hand such
 a call to whoever approves, give `onDeny` a function that reads it.
+
+### Rules that mask
+
+A rule can mask what it finds (a card number) and let the rest through. `guard(fn)`
+then runs the function with the masked arguments and returns the masked result by
+itself, in `enforce` mode only. Three cases need code:
+
+- **With your own `args`**, add `applyArgs: (masked, ...original) => [...]`, the way back
+  to the function's parameters. Without it such a rule blocks the call. Throw in it
+  when there is no exact way back.
+- **When code reads the result** (an id it asks again with), not only a model, add
+  `applyResult: (masked, original) => ...` and throw when that code cannot go on with
+  the masked one; the result is then withheld.
+- **`checkInput` / `checkOutput`** need `acceptsMasked: true`, and the caller must then
+  use the masked content: `verdict.maskedText ?? answer` when you checked one text,
+  `verdict.masked?.messages ?? messages` when you checked a list of messages.
+  `maskedText` is `undefined` for a list of two or more, so using it there would send the
+  original. Never pass `acceptsMasked` and go on with the original.
 
 ### Rollout and verification
 

@@ -20,7 +20,7 @@ import { ATTR } from '../src/attributes.js';
 import { configureGuard, resetGuardConfig, type GuardConfigOptions } from '../src/guard/index.js';
 import { registerOtelContextGlobals } from '../src/otel-globals.js';
 import { Trace } from '../src/trace.js';
-import { VerifyStub } from './support/verify-stub.js';
+import { CARD, VerifyStub } from './support/verify-stub.js';
 
 const MANIFEST = `agent_control_specification_version: 0.3.1-beta
 metadata: {name: darkhunt-test}
@@ -189,6 +189,31 @@ describe('AGT plug-in (real ACS runtime)', () => {
         ['u-1', ['administrator']],
       ]
     );
+  });
+
+  it('sends what the run says about the situation with both checks', async () => {
+    configure();
+    const trace = newTrace().update({ context: { conversation: 'channel' } });
+    await trace.activate(() => holdings()({ householdId: 'HH-1' }));
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.context),
+      [{ conversation: 'channel' }, { conversation: 'channel' }]
+    );
+  });
+
+  it('denies where a rule masks: AGT has no way to put masked content in', async () => {
+    configure();
+    stub.mask('TOOL_CALL', 'send_wire');
+    const verdict = await newTrace().activate(() =>
+      new DarkhuntPolicy().evaluate({
+        input: {
+          intervention_point: 'pre_tool_call',
+          snapshot: { tool_call: { name: 'send_wire', args: { memo: CARD }, id: 'c' } },
+        },
+      })
+    );
+    assert.equal(verdict.decision, 'deny');
+    assert.equal('acceptsMasked' in stub.requests[0]!.body, false);
   });
 
   it('takes the person from the snapshot’s envelope when there is no run', async () => {

@@ -16,12 +16,20 @@ export interface RecordedRequest {
     spanId?: string;
     userId?: string;
     userRoles?: string[];
+    context?: Record<string, unknown>;
+    acceptsMasked?: boolean;
     source?: string;
     applicationId?: string;
     tool: { name: string; callId: string; arguments: unknown; result?: unknown };
     messages?: { role: string; content: string }[];
   };
 }
+
+/** What the masking rule of {@link VerifyStub.mask} finds. */
+export const CARD = '4111 1111 1111 1111';
+export const MARKER = '[CREDIT_CARD]';
+
+type Answer = Record<string, unknown>;
 
 /** The checked tool's name; empty for a request or answer check, which has no tool. */
 function toolName(body: RecordedRequest['body']): string {
@@ -30,7 +38,7 @@ function toolName(body: RecordedRequest['body']): string {
 
 export class VerifyStub {
   readonly requests: RecordedRequest[] = [];
-  readonly rules = new Map<string, Record<string, unknown>>();
+  readonly rules = new Map<string, Answer | ((body: RecordedRequest['body']) => Answer)>();
   private server?: Server;
   url = '';
 
@@ -41,9 +49,8 @@ export class VerifyStub {
       req.on('end', () => {
         const body = JSON.parse(raw) as RecordedRequest['body'];
         this.requests.push({ path: req.url ?? '', headers: req.headers, body });
-        const answer = this.rules.get(`${body.stage}:${toolName(body)}`) ?? {
-          decision: 'ALLOW',
-        };
+        const rule = this.rules.get(`${body.stage}:${toolName(body)}`);
+        const answer = typeof rule === 'function' ? rule(body) : (rule ?? { decision: 'ALLOW' });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ stage: body.stage, failed: false, ...answer }));
       });
@@ -83,6 +90,29 @@ export class VerifyStub {
           expiresAt: '2026-12-06T18:00:00Z',
         },
       ],
+    });
+  }
+
+  /**
+   * A rule that masks {@link CARD}, as the guardrail manager answers it: with the masked
+   * content for a caller that uses it, DENY for any other, and nothing without a card.
+   */
+  mask(stage: string, tool: string, rule = 'Mask card numbers'): void {
+    this.rules.set(`${stage}:${tool}`, (body) => {
+      const key = { TOOL_CALL: 'arguments', TOOL_RESULT: 'result' }[stage] ?? 'messages';
+      const content: unknown =
+        key === 'messages' ? body.messages : (body.tool as Record<string, unknown>)[key];
+      const parts = JSON.stringify(content).split(CARD);
+      if (parts.length === 1) return { decision: 'ALLOW' };
+      const decision = body.acceptsMasked === true ? 'ALLOW' : 'DENY';
+      const matchedRules = [{ ruleId: 'r-5', ruleName: rule, action: decision, masks: true }];
+      if (decision === 'DENY') return { decision, matchedRules };
+      const findings = { credit_card: parts.length - 1 };
+      return {
+        decision,
+        matchedRules,
+        masked: { [key]: JSON.parse(parts.join(MARKER)) as unknown, findings },
+      };
     });
   }
 

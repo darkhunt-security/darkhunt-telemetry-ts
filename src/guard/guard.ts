@@ -8,6 +8,9 @@
  * - `TOOL_RESULT`, with what it returned (`after: true`, the default), before the caller
  *   sees it. A block means the function ran but its output is withheld.
  *
+ * A rule can also mask part of either and let the rest through: the function then runs
+ * with the masked arguments, and the caller gets the masked result.
+ *
  * Each check is recorded as a `guardrail` span under the tool's span. The tool span is
  * the current one when the caller already opened it for this tool (it is reused, not
  * nested), otherwise the guard opens one under the current run. Outside any run the
@@ -24,13 +27,13 @@ import { randomUUID } from 'node:crypto';
 import { currentObservation } from '../current.js';
 import { Span } from '../span.js';
 import type { Trace } from '../trace.js';
-import { check, jsonSafe } from './check.js';
+import { check, jsonSafe, type TakeMasked } from './check.js';
 import { getGuardConfig, type GuardConfig } from './config.js';
 import { DarkhuntBlockedError, refusal, Verdict } from './verdict.js';
 
 export type OnDeny<D> = 'return' | 'throw' | ((verdict: Verdict) => D);
 
-export interface GuardOptions<A extends unknown[], D> {
+export interface GuardOptions<A extends unknown[], D, R = unknown> {
   /** The tool name rules match on (`toolName==…`). Default: the function's name. */
   name?: string;
   /** Also check the result before returning it. Default `true`. */
@@ -48,6 +51,22 @@ export interface GuardOptions<A extends unknown[], D> {
    * `{ args: [...] }`.
    */
   args?: (...args: A) => unknown;
+  /**
+   * How arguments a rule masked become the arguments of the call: given the masked form
+   * of what {@link args} built, and the originals. Throw when there is no exact way back;
+   * the call is then blocked. Without `args` the guard knows the way itself: the masked
+   * object replaces the first argument, and later ones stay. With `args` and no
+   * `applyArgs`, a rule that masks arguments blocks the call instead.
+   */
+  applyArgs?: (masked: Record<string, unknown>, ...original: A) => A;
+  /**
+   * What the caller gets for a result a rule masked: given its masked form, plain JSON,
+   * and the original. For a caller whose code reads the result, e.g. an id in it. Throw
+   * when that code could not go on with it; the result is then withheld. Never return a
+   * part of the original that differs from the masked form: that is what was masked.
+   * Default: the masked form.
+   */
+  applyResult?: (masked: unknown, original: Awaited<R>) => Awaited<R>;
   /** A configuration (or a function returning one) instead of the process-wide one. */
   config?: GuardConfig | (() => GuardConfig);
 }
@@ -66,13 +85,34 @@ export function defaultArguments(args: unknown[]): unknown {
 }
 
 /**
+ * The call's arguments with what was masked in their place: the way back from
+ * {@link defaultArguments}. `undefined` when `masked` does not have their shape.
+ */
+function withMaskedArguments(
+  masked: Record<string, unknown>,
+  sent: unknown,
+  original: unknown[]
+): unknown[] | undefined {
+  // The whole object, as JSON: what JSON cannot say in it was not checked.
+  if (isPlainObject(original[0])) return [masked, ...original.slice(1)];
+  if (original.length === 0) return [];
+  const before = (sent as { args: unknown[] }).args;
+  const now = masked.args;
+  if (!Array.isArray(now) || now.length !== before.length) return undefined;
+  // An argument with nothing masked in it stays as it is: a date, or a callback.
+  return original.map((value, i) =>
+    JSON.stringify(now[i]) === JSON.stringify(before[i]) ? value : (now[i] as unknown)
+  );
+}
+
+/**
  * Guard a tool function. The guarded function is always async (the checks are network
  * calls) and resolves to the tool's result — or, when a check blocks, to what
  * `onDeny` says.
  */
 export function guard<A extends unknown[], R, D = string>(
   fn: (...args: A) => R,
-  options: GuardOptions<A, D> = {}
+  options: GuardOptions<A, D, R> = {}
 ): (...args: A) => Promise<Awaited<R> | D> {
   if (typeof fn !== 'function') {
     throw new TypeError('darkhunt guard: guard() needs a function');
@@ -117,15 +157,58 @@ export function guard<A extends unknown[], R, D = string>(
       if (opened) toolSpan.update({ output: value });
       return value;
     };
-    const ask = (stage: 'TOOL_CALL' | 'TOOL_RESULT', result?: unknown): Promise<Verdict> =>
-      check({ config, host, recordUnder: toolSpan, stage, tool: name, callId, args, result });
+    const common = { config, host, recordUnder: toolSpan, tool: name, callId };
+
+    // What the function runs with: the call's own arguments, or the masked ones.
+    let given = a;
+    const { applyArgs } = options;
+    const canApply = applyArgs !== undefined || options.args === undefined;
+    const takeArguments: TakeMasked = ({ arguments: masked = {} }) => {
+      try {
+        const next = applyArgs
+          ? applyArgs(masked, ...a)
+          : (withMaskedArguments(masked, args, a) as A | undefined);
+        if (!Array.isArray(next)) return false;
+        given = next;
+        return true;
+      } catch {
+        return false;
+      }
+    };
 
     const run = async (): Promise<Awaited<R> | D> => {
-      const pre = await ask('TOOL_CALL');
+      const pre = await check({
+        ...common,
+        stage: 'TOOL_CALL',
+        args,
+        acceptsMasked: canApply,
+        take: takeArguments,
+      });
       if (pre.blocked) return refuse(pre);
-      const result = await fn(...a);
+      const used = pre.masked?.arguments ?? args;
+      if (pre.masked && opened) toolSpan.update({ toolArguments: used });
+      let result = await fn(...given);
       if (after) {
-        const post = await ask('TOOL_RESULT', result);
+        const original = result;
+        const post = await check({
+          ...common,
+          stage: 'TOOL_RESULT',
+          args: used,
+          result: original,
+          acceptsMasked: true,
+          // Of a result over the size limit this is the masked beginning, in the shape it
+          // was sent in: the rest was not checked, and the original holds what was masked.
+          take: ({ result: masked }) => {
+            try {
+              result = options.applyResult
+                ? options.applyResult(masked, original)
+                : (masked as Awaited<R>);
+              return true;
+            } catch {
+              return false;
+            }
+          },
+        });
         if (post.blocked) return refuse(post);
       }
       if (opened) toolSpan.update({ output: result });

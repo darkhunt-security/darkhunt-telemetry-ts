@@ -79,7 +79,7 @@ function resolveControl(control: ControlSource): AgtControl | null | undefined {
 }
 
 function acsVerdict(v: Verdict): AcsVerdict {
-  const rule = v.matchedRules[0];
+  const rule = v.decidingRule;
   if (v.blocked) {
     return {
       decision: 'deny',
