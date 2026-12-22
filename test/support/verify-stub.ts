@@ -16,6 +16,7 @@ export interface RecordedRequest {
     spanId?: string;
     userId?: string;
     userRoles?: string[];
+    context?: Record<string, unknown>;
     source?: string;
     applicationId?: string;
     tool: { name: string; callId: string; arguments: unknown; result?: unknown };

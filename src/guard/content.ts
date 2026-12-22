@@ -20,7 +20,15 @@
  */
 
 import { currentObservation } from '../current.js';
-import { blocks, placeOf, recordVerdict, rolesToSend, traceOf, warnOnce } from './check.js';
+import {
+  blocks,
+  contextToSend,
+  placeOf,
+  recordVerdict,
+  rolesToSend,
+  traceOf,
+  warnOnce,
+} from './check.js';
 import { verify } from './client.js';
 import { getGuardConfig, type GuardConfig } from './config.js';
 import { Verdict, type Stage } from './verdict.js';
@@ -77,6 +85,7 @@ async function checkContent(
     userId: trace?.userId,
     userEmail: trace?.userEmail,
     userRoles: rolesToSend(trace?.userRoles),
+    context: contextToSend(trace?.guardContext ?? config.context),
     source: config.source ?? trace?.agent,
     messages: messages(content, role, config.maxResultBytes),
   };

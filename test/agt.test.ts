@@ -191,6 +191,16 @@ describe('AGT plug-in (real ACS runtime)', () => {
     );
   });
 
+  it('sends what the run says about the situation with both checks', async () => {
+    configure();
+    const trace = newTrace().update({ context: { conversation: 'channel' } });
+    await trace.activate(() => holdings()({ householdId: 'HH-1' }));
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.context),
+      [{ conversation: 'channel' }, { conversation: 'channel' }]
+    );
+  });
+
   it('takes the person from the snapshot’s envelope when there is no run', async () => {
     // AGT's own adapters call the control directly: there is no Darkhunt run to read.
     configure({ tenantId: 't9' });

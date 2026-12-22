@@ -1,5 +1,6 @@
 /** Guard configuration: explicit options > environment > defaults. */
 
+import type { GuardContext } from '../types.js';
 import type { Verdict } from './verdict.js';
 
 export type GuardMode = 'enforce' | 'shadow' | 'off';
@@ -33,6 +34,11 @@ export interface GuardConfig {
   headers: Record<string, string>;
   /** Overrides the `source` sent with each check (default: the trace's agent). */
   source?: string;
+  /**
+   * What to say about the situation when the current run (trace) says nothing: a rule's
+   * condition reads it as `context.<name>`. A run's own `context` replaces it whole.
+   */
+  context?: GuardContext;
   /** Called with every verdict — e.g. to add blocks to the run's own result. */
   onVerdict?: (verdict: Verdict) => void;
 }

@@ -6,7 +6,7 @@
 import { isSpanContextValid } from '@opentelemetry/api';
 import { Span, safeJsonStringify } from '../span.js';
 import type { Trace } from '../trace.js';
-import type { Metadata } from '../types.js';
+import type { GuardContext, GuardContextValue, Metadata } from '../types.js';
 import { verify } from './client.js';
 import type { GuardConfig } from './config.js';
 import { Verdict, type Stage } from './verdict.js';
@@ -71,6 +71,59 @@ export function rolesToSend(roles: unknown): string[] | undefined {
   return usable.length > 0 ? usable.slice(0, MAX_ROLES) : undefined;
 }
 
+const MAX_CONTEXT_NAMES = 20;
+const MAX_CONTEXT_VALUES = 20;
+const MAX_CONTEXT_VALUE_LENGTH = 256;
+const CONTEXT_NAME = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+const isContextScalar = (v: unknown): v is string | number | boolean =>
+  typeof v === 'boolean' ||
+  (typeof v === 'number' && Number.isFinite(v)) ||
+  (typeof v === 'string' && v.length <= MAX_CONTEXT_VALUE_LENGTH);
+
+/** The part of one value `/verify` takes, or `undefined` when there is none. */
+function contextValue(value: unknown): GuardContextValue | undefined {
+  if (!Array.isArray(value)) return isContextScalar(value) ? value : undefined;
+  const usable = (value as unknown[]).filter(isContextScalar).slice(0, MAX_CONTEXT_VALUES);
+  return usable.length > 0 ? usable : undefined;
+}
+
+/**
+ * What the caller says about the situation as `/verify` takes it, or `undefined` when
+ * there is nothing to send. One value it would not take refuses the whole check, so
+ * that value is left out instead.
+ */
+export function contextToSend(context: unknown): GuardContext | undefined {
+  if (context === undefined || context === null) return undefined;
+  // Not always an object of values: plain JavaScript may pass anything here.
+  const given: [string, unknown][] =
+    typeof context === 'object' && !Array.isArray(context) ? Object.entries(context) : [];
+  let complete = typeof context === 'object' && !Array.isArray(context);
+  const usable: [string, GuardContextValue][] = [];
+  for (const [name, value] of given) {
+    if (value === undefined) continue; // Nothing said, as anywhere else in the SDK.
+    const sent = CONTEXT_NAME.test(name) ? contextValue(value) : undefined;
+    if (sent === undefined || usable.length === MAX_CONTEXT_NAMES) {
+      complete = false;
+      continue;
+    }
+    if (Array.isArray(value) && Array.isArray(sent) && sent.length !== value.length) {
+      complete = false;
+    }
+    usable.push([name, sent]);
+  }
+  if (!complete) {
+    warnOnce(
+      'context',
+      `darkhunt guard: part of the context was not sent: a check carries at most ` +
+        `${MAX_CONTEXT_NAMES} names of 1 to 64 letters, digits, "_", "-" or ".", starting with a ` +
+        `letter, each with at most ${MAX_CONTEXT_VALUES} strings (up to ${MAX_CONTEXT_VALUE_LENGTH} ` +
+        'characters), numbers or booleans. Rules that read the context may decide differently.'
+    );
+  }
+  return usable.length > 0 ? Object.fromEntries(usable) : undefined;
+}
+
 /**
  * Where a check is recorded, as `/verify` takes it: the trace, and the check's own
  * `guardrail` span. Darkhunt keeps them with the decision, which is what ties a rule
@@ -126,6 +179,7 @@ export async function check(request: CheckRequest): Promise<Verdict> {
     userId: request.userId ?? trace?.userId,
     userEmail: trace?.userEmail,
     userRoles: rolesToSend(request.userRoles ?? trace?.userRoles),
+    context: contextToSend(trace?.guardContext ?? config.context),
     source: config.source ?? request.source ?? trace?.agent,
     tool: toolBody,
   };

@@ -93,6 +93,22 @@ describe('checkInput / checkOutput', () => {
     );
   });
 
+  it('sends what the run says about the situation, or the configuration without a run', async () => {
+    configure({ tenantId: 't9', context: { conversation: 'channel' } });
+    const trace = newTrace().update({ context: { conversation: 'direct_message' } });
+    await trace.activate(() => checkInput(REQUEST));
+    await trace.activate(() => checkOutput('Done.'));
+    await checkOutput('Done.');
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.context),
+      [
+        { conversation: 'direct_message' },
+        { conversation: 'direct_message' },
+        { conversation: 'channel' },
+      ]
+    );
+  });
+
   it('says when a blocked request can be approved', async () => {
     configure();
     stub.requireApproval('INPUT', '');

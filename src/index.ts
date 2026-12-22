@@ -47,7 +47,15 @@ export {
   type GenerationUpdateOptions,
   type GenerationEndOptions,
 } from './span.js';
-export type { ObservationType, ObservationLevel, Usage, Cost, Metadata } from './types.js';
+export type {
+  ObservationType,
+  ObservationLevel,
+  Usage,
+  Cost,
+  Metadata,
+  GuardContext,
+  GuardContextValue,
+} from './types.js';
 // Dependency-free transport helpers for carrying a handoff token across a service
 // boundary (HTTP `traceparent` header / queue message metadata). Also available at
 // the `./transports` subpath. The optional Temporal interceptors live at the

@@ -17,6 +17,7 @@ export {
   type GuardMode,
   type FailMode,
 } from './config.js';
+export type { GuardContext, GuardContextValue } from '../types.js';
 export {
   Verdict,
   DarkhuntBlockedError,

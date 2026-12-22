@@ -25,7 +25,7 @@ import {
   type SpanOptions,
 } from './span.js';
 import { tokenIds, type TokenIds } from './token.js';
-import type { Metadata, ObservationType } from './types.js';
+import type { GuardContext, Metadata, ObservationType } from './types.js';
 
 /**
  * Opaque, serializable handle to an agent's entry (root) span — a W3C `traceparent`
@@ -119,6 +119,12 @@ export interface TraceArgs {
    * with guard checks, where a rule's condition can read them; not recorded on spans.
    */
   userRoles?: string[];
+  /**
+   * What your application knows about the situation, by name, such as
+   * `{ conversation: 'channel' }`. Sent with guard checks, where a rule's condition
+   * reads it as `context.<name>`; not recorded on spans. See {@link GuardContext}.
+   */
+  context?: GuardContext;
   tags?: string[];
   metadata?: Metadata;
   release?: string;
@@ -224,6 +230,12 @@ export interface TraceUpdateArgs {
    * with guard checks, where a rule's condition can read them; not recorded on spans.
    */
   userRoles?: string[];
+  /**
+   * What your application knows about the situation, by name, such as
+   * `{ conversation: 'channel' }`. Sent with guard checks, where a rule's condition
+   * reads it as `context.<name>`; not recorded on spans. See {@link GuardContext}.
+   */
+  context?: GuardContext;
   tags?: string[];
   metadata?: Metadata;
   release?: string;
@@ -247,6 +259,7 @@ export class Trace extends ActiveChildHost {
   private _userId?: string;
   private _userEmail?: string;
   private _userRoles?: string[];
+  private _guardContext?: GuardContext;
   private _tags?: string[];
   private _metadata?: Metadata;
   private _release?: string;
@@ -280,6 +293,7 @@ export class Trace extends ActiveChildHost {
     this._userId = args.userId;
     this._userEmail = args.userEmail;
     this._userRoles = args.userRoles;
+    this._guardContext = args.context;
     this._tags = args.tags;
     this._metadata = args.metadata;
     this._release = args.release;
@@ -408,6 +422,10 @@ export class Trace extends ActiveChildHost {
   get userRoles(): string[] | undefined {
     return this._userRoles;
   }
+  /** What the run says about its situation: {@link TraceArgs.context}. ({@link context} is OTel's.) */
+  get guardContext(): GuardContext | undefined {
+    return this._guardContext;
+  }
   get tags(): string[] | undefined {
     return this._tags;
   }
@@ -466,6 +484,7 @@ export class Trace extends ActiveChildHost {
     if (args.userId !== undefined) this._userId = args.userId;
     if (args.userEmail !== undefined) this._userEmail = args.userEmail;
     if (args.userRoles !== undefined) this._userRoles = args.userRoles;
+    if (args.context !== undefined) this._guardContext = args.context;
     if (args.tags !== undefined) this._tags = args.tags;
     if (args.metadata !== undefined) this._metadata = args.metadata;
     if (args.release !== undefined) this._release = args.release;

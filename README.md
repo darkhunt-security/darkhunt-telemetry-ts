@@ -512,6 +512,7 @@ it. Enforce mode **requires** an explicit `fail`.
 | `callTimeoutMs` / `resultTimeoutMs`          | `DARKHUNT_GUARD_TIMEOUT_CALL` / `_RESULT` (s) | `1500` / `5000` ms                          |
 | `maxResultBytes`                             | `DARKHUNT_GUARD_MAX_RESULT`                   | `65536` (larger results are sent truncated) |
 | `headers`                                    | `DARKHUNT_GUARD_HEADERS` (`K=V,K2=V2`)        | —                                           |
+| `context`                                    | —                                             | — (used when the trace says none)           |
 | `onVerdict`                                  | —                                             | — (called with every `Verdict`)             |
 
 **Roles.** A rule can be written for people with a role, or for everybody but them.
@@ -526,6 +527,21 @@ them. A check carries at most 20 roles of 1 to 64 characters each; others are le
 with a warning. Roles are sent with checks only and are not recorded on spans. Each
 trace names its own: one opened from a handoff does not inherit them, and a check
 made outside a trace carries none.
+
+**Context.** A rule can also read what your application knows about the situation, such
+as who can see the answer. Say it on the trace, by names of your own, and a condition
+reads it as `context.<name>` (`context.conversation==channel`):
+
+```ts
+const trace = dh.trace({ name: 'chat', sessionId, userId, context: { conversation: 'channel' } });
+```
+
+A value is a string, a number, a boolean, or a list of those. A check carries at most
+20 names of 1 to 64 letters, digits, `_`, `-` or `.`, starting with a letter, with at
+most 20 values each and strings of at most 256 characters; anything else is left out with
+a warning. Like roles, it is your application's word, goes with checks only, and is
+not recorded on spans. `configureGuard({ context })` is what a check says when its trace
+says nothing, or there is no trace; a trace's own `context` replaces it whole.
 
 **Approval.** A rule in the dashboard can deny a call until somebody approves it
 ("Requires approval"). An approval is itself a rule ("Approved") that names who it is

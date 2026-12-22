@@ -352,6 +352,7 @@ Set on `client.trace({...})` or as constructor defaults on `new DarkhuntTelemetr
 | `userId`        | no       | `trace.userId`                                                                                                                                                                                                                                    |
 | `userEmail`     | no       | `trace.userEmail`                                                                                                                                                                                                                                 |
 | `userRoles`     | no       | not sent to trace-hub: sent with guard checks only, where a rule's condition can read the person's roles                                                                                                                                          |
+| `context`       | no       | not sent to trace-hub: sent with guard checks only, where a rule's condition reads it as `context.<name>` (`context.conversation==channel`)                                                                                                       |
 | `tags`          | no       | `trace.tags`                                                                                                                                                                                                                                      |
 | `release`       | no       | `trace.version` + `serviceVersion`                                                                                                                                                                                                                |
 | `environment`   | no       | `environment.deployment`                                                                                                                                                                                                                          |
@@ -510,6 +511,11 @@ const sendReferral = tool({
   next to `userId`. Every check of that run carries them; they are not recorded
   on spans. A rule written for a role reads a run that names none as a person
   without it.
+- **Say what rules need to know about the situation.** Pass
+  `context: { conversation: 'channel' }` to `client.trace({...})` or
+  `trace.update({...})`: names of the app's own, which a condition reads as
+  `context.<name>`. Every check of that run carries it; it is not recorded on
+  spans. Never put a secret or the person's text in it.
 - **An existing tool span is reused.** If the code already opens a `tool` span
   for this tool with `startActiveSpan`, the guard puts its `guardrail` spans
   under it.

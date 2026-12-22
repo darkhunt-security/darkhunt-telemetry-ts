@@ -14,6 +14,7 @@ import {
 
 import { ATTR } from '../src/attributes.js';
 import { currentObservation } from '../src/current.js';
+import { contextToSend } from '../src/guard/check.js';
 import {
   configureGuard,
   DarkhuntBlockedError,
@@ -23,6 +24,7 @@ import {
   type Verdict,
 } from '../src/guard/index.js';
 import { registerOtelContextGlobals } from '../src/otel-globals.js';
+import { traceToken } from '../src/token.js';
 import { Trace } from '../src/trace.js';
 import { VerifyStub } from './support/verify-stub.js';
 
@@ -373,6 +375,97 @@ describe('guard', () => {
       stub.requests.map((r) => r.body.userRoles),
       [['administrator'], ['administrator'], undefined, undefined]
     );
+  });
+
+  it('sends what the run says about the situation, and nothing when it says nothing', async () => {
+    configure();
+    const trace = newTrace();
+    await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.update({ context: { conversation: 'channel', people: 12, external: false } });
+    await trace.activate(() => sendReferral({ patientId: 'p-2', to: 'x' }));
+    trace.end();
+    const said = { conversation: 'channel', people: 12, external: false };
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.context),
+      [undefined, undefined, said, said]
+    );
+    // Sent with checks only.
+    for (const span of mem.exporter.getFinishedSpans()) {
+      assert.ok(!JSON.stringify(span.attributes).includes('conversation'));
+    }
+  });
+
+  it('takes the context at the start of a run, and in one recorded elsewhere', async () => {
+    configure();
+    const ids = {
+      tenantId: 't1',
+      workspaceId: 'ws1',
+      applicationId: 'app1',
+      context: { conversation: 'direct_message' },
+    };
+    const joined = Trace.join(mem.tracer, { ...ids, token: traceToken('ab'.repeat(16)) });
+    for (const trace of [new Trace(mem.tracer, ids), joined]) {
+      await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    }
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.context),
+      Array(4).fill({ conversation: 'direct_message' })
+    );
+  });
+
+  it('falls back to the configured context, which a run’s own replaces whole', async () => {
+    configure({ context: { conversation: 'channel', region: 'eu' } });
+    const trace = newTrace();
+    await trace.activate(() => sendReferral({ patientId: 'p-1', to: 'x' }));
+    trace.update({ context: { conversation: 'direct_message' } });
+    await trace.activate(() => sendReferral({ patientId: 'p-2', to: 'x' }));
+    assert.deepEqual(
+      [stub.requests[0]!.body.context, stub.requests[2]!.body.context],
+      [{ conversation: 'channel', region: 'eu' }, { conversation: 'direct_message' }]
+    );
+  });
+
+  it('leaves out of the context what the check would be refused for', () => {
+    const warnings: string[] = [];
+    const emit = process.emitWarning;
+    process.emitWarning = ((message: string) => warnings.push(message)) as typeof emit;
+    try {
+      assert.deepEqual(
+        contextToSend({
+          conversation: 'channel',
+          'a.b_c-1': [1, 'two', true],
+          unsaid: undefined,
+          '1st': 'starts with a digit',
+          ['n'.repeat(65)]: 'name too long',
+          'with space': 'x',
+          long: 'made-up-value'.repeat(30),
+          nested: { a: 1 },
+          nothing: null,
+          notANumber: Number.NaN,
+          mixed: ['kept', { a: 1 }, 'y'.repeat(257)],
+          many: Array.from({ length: 25 }, (_, i) => i),
+        }),
+        {
+          conversation: 'channel',
+          'a.b_c-1': [1, 'two', true],
+          mixed: ['kept'],
+          many: Array.from({ length: 20 }, (_, i) => i),
+        }
+      );
+      const names = Array.from({ length: 25 }, (_, i) => [`name-${i}`, i] as const);
+      assert.deepEqual(
+        contextToSend(Object.fromEntries(names)),
+        Object.fromEntries(names.slice(0, 20))
+      );
+      for (const loose of ['channel', ['channel'], 7, {}, null]) {
+        assert.equal(contextToSend(loose), undefined);
+      }
+    } finally {
+      process.emitWarning = emit;
+    }
+    // Said once, and never with a value.
+    assert.equal(warnings.length, 1);
+    assert.ok(!warnings[0]!.includes('made-up-value'));
   });
 
   it('a deny that asks for approval says so, and nothing runs', async () => {

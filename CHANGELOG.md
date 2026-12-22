@@ -39,6 +39,11 @@ is a breaking change to the public API.
     `guard.excepted_rules` and `guard.approved_by`.
   - **AGT:** `DarkhuntPolicy` sends the run's roles too, or `user.roles` from the
     snapshot's `envelope`, and the message of a deny says when it needs approval.
+- **What the caller knows about the situation, in guard checks.** `context` on a trace
+  (`dh.trace({ context: { conversation: 'channel' } })`, `joinTrace`, `trace.update`) is
+  sent with every check of that run, and a rule's condition reads it as `context.<name>`.
+  `configureGuard({ context })` is used when the trace says nothing. What `/verify` would
+  refuse is left out with a warning. Sent with checks only, not recorded on spans.
 - **`checkInput` / `checkOutput`** (also at `./guard`) check the request (`INPUT`)
   before the agent sees it and the answer (`OUTPUT`) before the user does, with
   `guard()`'s configuration and `guardrail` spans. The caller acts on
