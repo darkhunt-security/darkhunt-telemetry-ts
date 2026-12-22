@@ -137,9 +137,20 @@ export class Verdict {
     return this.decision === undefined || this.maskMissing;
   }
 
+  /**
+   * The matched rule the decision comes from: one that denied, when the call is denied,
+   * even where a rule that masks matched it too and stands first.
+   */
+  get decidingRule(): RuleMatch | undefined {
+    const decided = this.denied
+      ? this.matchedRules.find((r) => r.action === 'DENY')
+      : this.maskRules[0];
+    return decided ?? this.matchedRules[0];
+  }
+
   /** A short human-readable reason: the deciding rule, or why there was no answer. */
   get reason(): string {
-    const rule = (this.denied ? undefined : this.maskRules[0]) ?? this.matchedRules[0];
+    const rule = this.decidingRule;
     if (rule) return rule.ruleName;
     if (this.unanswered) return `Darkhunt unavailable (${this.error ?? 'no answer'})`;
     if (this.denied) return 'denied by policy';

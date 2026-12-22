@@ -262,7 +262,7 @@ export function recordVerdict(
     'guard.mode': v.mode,
     'guard.latency_ms': Math.round(v.latencyMs * 10) / 10,
   };
-  const first = v.matchedRules[0];
+  const first = v.decidingRule;
   if (first) {
     meta['guard.rule_id'] = first.ruleId;
     meta['guard.rule_name'] = first.ruleName;

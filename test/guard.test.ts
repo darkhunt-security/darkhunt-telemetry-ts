@@ -757,6 +757,24 @@ describe('guard', () => {
     assert.equal(check!.attributes[META + 'guard.masked_findings'], '["credit_card"]');
   });
 
+  it('names the rule that denied, where one that masks matched first', async () => {
+    configure({ fail: 'open' });
+    stub.rules.set('TOOL_CALL:note', {
+      decision: 'DENY',
+      matchedRules: [
+        { ruleId: 'r-5', ruleName: 'Mask card numbers', action: 'ALLOW', masks: true },
+        { ruleId: 'r-6', ruleName: 'No keys', action: 'DENY' },
+      ],
+    });
+    const { ran, note } = echo();
+    const out = await newTrace().activate(() => note({ text: CARD }));
+    assert.equal(out, 'Blocked by Darkhunt: No keys. The note tool was not run.');
+    assert.deepEqual(ran, []);
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_call');
+    assert.equal(check!.attributes[META + 'guard.rule_id'], 'r-6');
+    assert.equal(check!.attributes[META + 'guard.rule_name'], 'No keys');
+  });
+
   it('never goes on with the original when the masked content does not come', async () => {
     configure({ fail: 'open' });
     const matchedRules = [
