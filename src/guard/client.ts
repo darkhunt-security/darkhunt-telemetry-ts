@@ -120,7 +120,7 @@ export async function verify(
     undefined,
     data.exceptedRules ?? [],
     masked,
-    Object.keys(masked?.findings ?? {}).sort(),
+    Object.keys(masked?.findings ?? {}).sort((a, b) => a.localeCompare(b)),
     maskMissing
   );
 }
