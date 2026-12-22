@@ -9,7 +9,7 @@ import type { Trace } from '../trace.js';
 import type { GuardContext, GuardContextValue, Metadata } from '../types.js';
 import { verify } from './client.js';
 import type { GuardConfig } from './config.js';
-import { Verdict, type Stage } from './verdict.js';
+import { Verdict, type MaskedContent, type Stage } from './verdict.js';
 
 const warned = new Set<string>();
 
@@ -138,8 +138,34 @@ export function placeOf(g: Span | undefined): { traceId?: string; spanId?: strin
 /** Whether a verdict stops the call under this configuration. */
 export function blocks(config: GuardConfig, verdict: Verdict): boolean {
   if (config.mode !== 'enforce') return false;
+  if (verdict.maskMissing) return true;
   if (verdict.unanswered) return config.fail === 'closed';
   return verdict.denied;
+}
+
+/** Puts masked content to use. False when it cannot be: the call is then blocked. */
+export type TakeMasked = (masked: MaskedContent) => boolean;
+
+/** What an answer comes to under this configuration: whether it blocks, and what to use instead. */
+export function settle(
+  config: GuardConfig,
+  answer: Verdict,
+  sessionId: string | undefined,
+  take?: TakeMasked
+): Verdict {
+  // Only enforce replaces content, as only enforce blocks.
+  const enforced = config.mode === 'enforce';
+  let verdict = answer;
+  if (enforced && answer.masked && take?.(answer.masked) === false) {
+    verdict = answer.with({ maskMissing: true, error: 'masked content could not be put to use' });
+  }
+  const blocked = blocks(config, verdict);
+  return verdict.with({
+    mode: config.mode,
+    blocked,
+    sessionId,
+    masked: enforced && !blocked ? verdict.masked : undefined,
+  });
 }
 
 export interface CheckRequest {
@@ -159,6 +185,10 @@ export interface CheckRequest {
   userRoles?: string[];
   source?: string;
   tenantId?: string;
+  /** The caller uses masked content in place of its own: a mask rule need not deny. */
+  acceptsMasked?: boolean;
+  /** Called in enforce mode with the masked content, before the verdict is recorded. */
+  take?: TakeMasked;
 }
 
 export async function check(request: CheckRequest): Promise<Verdict> {
@@ -181,6 +211,7 @@ export async function check(request: CheckRequest): Promise<Verdict> {
     userRoles: rolesToSend(request.userRoles ?? trace?.userRoles),
     context: contextToSend(trace?.guardContext ?? config.context),
     source: config.source ?? request.source ?? trace?.agent,
+    acceptsMasked: request.acceptsMasked,
     tool: toolBody,
   };
   for (const key of Object.keys(body)) if (!body[key]) delete body[key];
@@ -205,11 +236,7 @@ export async function check(request: CheckRequest): Promise<Verdict> {
     const timeout = stage === 'TOOL_CALL' ? config.callTimeoutMs : config.resultTimeoutMs;
     verdict = await verify(config, tenant, body, timeout);
   }
-  verdict = verdict.with({
-    mode: config.mode,
-    blocked: blocks(config, verdict),
-    sessionId: body.sessionId as string | undefined,
-  });
+  verdict = settle(config, verdict, body.sessionId as string | undefined, request.take);
   recordVerdict(g, request.recordUnder, verdict);
   if (config.onVerdict) {
     try {
@@ -248,16 +275,30 @@ export function recordVerdict(
     meta['guard.excepted_rules'] = v.exceptedRules.map((r) => r.ruleName);
     meta['guard.approved_by'] = [...new Set(v.exceptedRules.map((r) => r.exceptionRuleName))];
   }
+  if (v.masked) meta['guard.masked'] = true;
+  if (v.maskedFindings.length > 0) meta['guard.masked_findings'] = v.maskedFindings;
   if (v.failed) meta['guard.failed'] = true;
   if (v.error) meta['guard.error'] = v.error;
   g.update({
     metadata: meta,
     output: Object.fromEntries(Object.entries(meta).map(([k, val]) => [k.slice(6), val])),
   });
-  const flagged = v.denied || v.failed || v.unanswered || v.observedRules.length > 0;
+  const wouldMask =
+    !v.masked &&
+    !v.unanswered &&
+    (v.maskedFindings.length > 0 || v.maskRules.some((r) => r.action === 'ALLOW'));
+  const flagged =
+    v.denied ||
+    v.failed ||
+    v.unanswered ||
+    v.masked !== undefined ||
+    wouldMask ||
+    v.observedRules.length > 0;
   let status: string | undefined;
   if (v.blocked) status = `Blocked: ${v.reason}`;
-  else if (v.denied) status = `Would block (${v.mode}): ${v.reason}`;
+  else if (v.denied || v.maskMissing) status = `Would block (${v.mode}): ${v.reason}`;
+  else if (v.masked) status = `Masked: ${v.reason}`;
+  else if (wouldMask) status = `Would mask (${v.mode}): ${v.reason}`;
   else if (v.observedRules[0]) status = `Observed: ${v.observedRules[0].ruleName}`;
   else if (v.unanswered) status = v.reason;
   g.end({ level: flagged ? 'WARNING' : undefined, statusMessage: status });

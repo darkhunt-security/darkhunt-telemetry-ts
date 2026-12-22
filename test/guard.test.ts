@@ -12,7 +12,7 @@ import {
   type ReadableSpan,
 } from '@opentelemetry/sdk-trace-base';
 
-import { ATTR } from '../src/attributes.js';
+import { ATTR, GEN_AI } from '../src/attributes.js';
 import { currentObservation } from '../src/current.js';
 import { contextToSend } from '../src/guard/check.js';
 import {
@@ -26,7 +26,7 @@ import {
 import { registerOtelContextGlobals } from '../src/otel-globals.js';
 import { traceToken } from '../src/token.js';
 import { Trace } from '../src/trace.js';
-import { VerifyStub } from './support/verify-stub.js';
+import { CARD, MARKER, VerifyStub } from './support/verify-stub.js';
 
 const META = ATTR.METADATA_PREFIX;
 
@@ -551,6 +551,243 @@ describe('guard', () => {
     const [check] = byName(mem.exporter, 'darkhunt.guard.tool_call');
     assert.equal(check!.attributes[META + 'guard.excepted_rules'], '["Refunds need approval"]');
     assert.equal(check!.attributes[META + 'guard.approved_by'], '["Maria approved"]');
+  });
+
+  // --- masking ---
+
+  /** A tool that notes what it was run with, and returns it. */
+  const echo = () => {
+    const ran: unknown[][] = [];
+    const note = guard(
+      async (...args: unknown[]) => {
+        ran.push(args);
+        return args[0];
+      },
+      { name: 'note' }
+    );
+    return { ran, note };
+  };
+
+  it('says it uses masked content with every check it can use it in', async () => {
+    configure();
+    const mapped = guard(async (a: number) => a, { name: 'mapped', args: (a) => ({ a }) });
+    const applied = guard(async (a: number) => a, {
+      name: 'applied',
+      args: (a) => ({ a }),
+      applyArgs: ({ a }) => [a as number],
+    });
+    await newTrace().activate(async () => {
+      await echo().note({ text: 'x' });
+      await mapped(1);
+      await applied(1);
+    });
+    assert.deepEqual(
+      stub.requests.map((r) => [r.body.stage, r.body.tool.name, r.body.acceptsMasked]),
+      [
+        ['TOOL_CALL', 'note', true],
+        ['TOOL_RESULT', 'note', true],
+        ['TOOL_CALL', 'mapped', undefined],
+        ['TOOL_RESULT', 'mapped', true],
+        ['TOOL_CALL', 'applied', true],
+        ['TOOL_RESULT', 'applied', true],
+      ]
+    );
+  });
+
+  it('gives the caller the masked result, and records it instead of the original', async () => {
+    configure();
+    stub.mask('TOOL_RESULT', 'read_order');
+    const readOrder = guard(async function read_order(input: { id: string }) {
+      return { id: input.id, note: `paid with ${CARD}`, lines: [CARD, 2] };
+    });
+    const trace = newTrace();
+    const out = await trace.activate(() => readOrder({ id: 'o-1' }));
+    trace.end();
+    assert.deepEqual(out, { id: 'o-1', note: `paid with ${MARKER}`, lines: [MARKER, 2] });
+    const [tool] = byName(mem.exporter, 'read_order');
+    assert.deepEqual(JSON.parse(tool!.attributes[ATTR.OBSERVATION_OUTPUT] as string), out);
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_result');
+    assert.equal(check!.attributes[META + 'guard.decision'], 'ALLOW');
+    assert.equal(check!.attributes[META + 'guard.blocked'], false);
+    assert.equal(check!.attributes[META + 'guard.masked'], true);
+    assert.equal(check!.attributes[META + 'guard.masked_findings'], '["credit_card"]');
+    assert.equal(check!.attributes[ATTR.STATUS_MESSAGE], 'Masked: Mask card numbers');
+    assert.equal(check!.attributes[ATTR.OBSERVATION_LEVEL], 'WARNING');
+    assert.ok(
+      !JSON.stringify(mem.exporter.getFinishedSpans().map((s) => s.attributes)).includes(CARD)
+    );
+  });
+
+  it('a masked result over the size limit is the masked beginning, never the original', async () => {
+    configure({ maxResultBytes: 100 });
+    stub.mask('TOOL_RESULT', 'read_file');
+    const text = `${CARD} ${'x'.repeat(200)} ${CARD}`;
+    const readFile = guard(async function read_file() {
+      return text;
+    });
+    const out = await newTrace().activate(() => readFile());
+    assert.deepEqual(out, {
+      truncated: true,
+      bytes: Buffer.byteLength(JSON.stringify(text)),
+      head: JSON.stringify(text).slice(0, 100).replace(CARD, MARKER),
+    });
+  });
+
+  it('with `applyResult`, the caller decides what a masked result becomes, or refuses it', async () => {
+    configure({ fail: 'open' });
+    stub.mask('TOOL_RESULT', 'read_page');
+    const page = { note: CARD, at: new Date(0) };
+    const read = async () => page;
+    const kept = guard(read, {
+      name: 'read_page',
+      applyResult: (masked, original) => ({
+        note: (masked as { note: string }).note,
+        at: original.at,
+      }),
+    });
+    assert.deepEqual(await newTrace().activate(() => kept()), { note: MARKER, at: page.at });
+
+    const refuses = guard(read, {
+      name: 'read_page',
+      applyResult: () => {
+        throw new Error('the code after it cannot use this');
+      },
+    });
+    const out = await newTrace().activate(() => refuses());
+    assert.match(String(out), /^Withheld by Darkhunt: Mask card numbers\./);
+    const check = byName(mem.exporter, 'darkhunt.guard.tool_result').at(-1)!;
+    assert.equal(check.attributes[META + 'guard.blocked'], true);
+    assert.equal(check.attributes[META + 'guard.masked'], undefined);
+  });
+
+  it('runs the tool with the masked arguments, and records those', async () => {
+    configure();
+    stub.mask('TOOL_CALL', 'note');
+    const { ran, note } = echo();
+    const context = { signal: () => 'framework state', card: CARD };
+    const trace = newTrace();
+    const out = await trace.activate(() => note({ text: `card ${CARD}`, n: 1 }, context));
+    trace.end();
+    const masked = { text: `card ${MARKER}`, n: 1 };
+    assert.deepEqual(out, masked);
+    assert.deepEqual(ran[0]![0], masked);
+    assert.equal(ran[0]![1], context);
+    const [tool] = byName(mem.exporter, 'note');
+    assert.deepEqual(JSON.parse(tool!.attributes[GEN_AI.TOOL_CALL_ARGUMENTS] as string), masked);
+    // The check of the result says what the tool was run with.
+    assert.deepEqual(stub.requests[1]!.body.tool.arguments, masked);
+  });
+
+  it('masks positional arguments in place, and leaves the others as they are', async () => {
+    configure();
+    stub.mask('TOOL_CALL', 'note');
+    const { ran, note } = echo();
+    const when = new Date(0);
+    await newTrace().activate(() => note(`card ${CARD}`, when, 3));
+    assert.deepEqual(ran, [[`card ${MARKER}`, when, 3]]);
+    assert.equal(ran[0]![1], when);
+  });
+
+  it('with `args`, masks through `applyArgs`, and blocks without it', async () => {
+    configure();
+    stub.mask('TOOL_CALL', 'send');
+    const sent: string[] = [];
+    const send = async (to: string, text: string) => {
+      sent.push(`${to}: ${text}`);
+      return 'sent';
+    };
+    const args = (to: string, text: string) => ({ to, text });
+    const run = (fn: (to: string, text: string) => Promise<string>) =>
+      newTrace().activate(() => fn('desk', CARD));
+
+    assert.equal(
+      await run(guard(send, { name: 'send', args })),
+      'Blocked by Darkhunt: Mask card numbers. The send tool was not run.'
+    );
+    assert.deepEqual(sent, []);
+
+    const applyArgs = (masked: Record<string, unknown>, to: string): [string, string] => [
+      to,
+      String(masked.text),
+    ];
+    assert.equal(await run(guard(send, { name: 'send', args, applyArgs })), 'sent');
+    assert.deepEqual(sent, [`desk: ${MARKER}`]);
+
+    // No exact way back: nothing runs, whatever the fail mode is.
+    const refuses = guard(send, {
+      name: 'send',
+      args,
+      applyArgs: () => {
+        throw new Error('no way back');
+      },
+    });
+    const trace = newTrace();
+    assert.equal(
+      await trace.activate(() => refuses('desk', CARD)),
+      'Blocked by Darkhunt: Mask card numbers. The send tool was not run.'
+    );
+    assert.equal(sent.length, 1);
+    const check = byName(mem.exporter, 'darkhunt.guard.tool_call').at(-1)!;
+    assert.equal(check.attributes[META + 'guard.blocked'], true);
+    assert.equal(check.attributes[META + 'guard.masked'], undefined);
+    assert.equal(check.attributes[ATTR.STATUS_MESSAGE], 'Blocked: Mask card numbers');
+    assert.equal(check.attributes[META + 'guard.error'], 'masked content could not be put to use');
+  });
+
+  it('shadow replaces nothing and says what would be masked', async () => {
+    const seen: Verdict[] = [];
+    configure({ mode: 'shadow', onVerdict: (v) => seen.push(v) });
+    stub.mask('TOOL_CALL', 'note');
+    stub.mask('TOOL_RESULT', 'note');
+    const { ran, note } = echo();
+    const input = { text: CARD };
+    assert.equal(await newTrace().activate(() => note(input)), input);
+    assert.equal(ran[0]![0], input);
+    assert.deepEqual(
+      stub.requests.map((r) => r.body.acceptsMasked),
+      [true, true]
+    );
+    for (const v of seen) {
+      assert.equal(v.masked, undefined);
+      assert.deepEqual(v.maskedFindings, ['credit_card']);
+    }
+    const [check] = byName(mem.exporter, 'darkhunt.guard.tool_result');
+    assert.equal(check!.attributes[ATTR.STATUS_MESSAGE], 'Would mask (shadow): Mask card numbers');
+    assert.equal(check!.attributes[META + 'guard.masked'], undefined);
+    assert.equal(check!.attributes[META + 'guard.masked_findings'], '["credit_card"]');
+  });
+
+  it('never goes on with the original when the masked content does not come', async () => {
+    configure({ fail: 'open' });
+    const matchedRules = [
+      { ruleId: 'r-5', ruleName: 'Mask card numbers', action: 'ALLOW', masks: true },
+    ];
+    const answers = [
+      { decision: 'ALLOW', matchedRules },
+      { decision: 'ALLOW', matchedRules, masked: null },
+      { decision: 'ALLOW', matchedRules, masked: { findings: { credit_card: 1 } } },
+      { decision: 'ALLOW', masked: { arguments: 'text', findings: {} } },
+    ];
+    for (const stage of ['TOOL_CALL', 'TOOL_RESULT']) {
+      for (const answer of answers) {
+        stub.rules.clear();
+        stub.rules.set(`${stage}:note`, answer);
+        const { ran, note } = echo();
+        const out = await newTrace().activate(() => note({ text: CARD }));
+        assert.match(String(out), /by Darkhunt: /);
+        assert.equal(ran.length, stage === 'TOOL_CALL' ? 0 : 1);
+      }
+    }
+    // Positional arguments that came back as something else.
+    stub.rules.clear();
+    stub.rules.set('TOOL_CALL:note', {
+      decision: 'ALLOW',
+      matchedRules,
+      masked: { arguments: { args: [MARKER] }, findings: { credit_card: 1 } },
+    });
+    const { ran, note } = echo();
+    assert.match(String(await newTrace().activate(() => note(CARD, 2))), /was not run/);
+    assert.deepEqual(ran, []);
   });
 
   it('enforce needs a fail mode, and an anonymous function needs a name', () => {

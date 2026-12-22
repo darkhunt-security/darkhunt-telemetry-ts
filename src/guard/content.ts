@@ -16,16 +16,24 @@
  * return out.blocked ? refusal(out) : answer;
  * ```
  *
+ * A rule can also mask part of the content and let the rest through. That needs a caller
+ * that uses the masked content, so it is opt-in; without it such a rule blocks:
+ *
+ * ```ts
+ * const out = await checkOutput(answer, { acceptsMasked: true });
+ * return out.blocked ? refusal(out) : (out.maskedText ?? answer);
+ * ```
+ *
  * Each check is recorded as a `guardrail` span under the current trace or span.
  */
 
 import { currentObservation } from '../current.js';
 import {
-  blocks,
   contextToSend,
   placeOf,
   recordVerdict,
   rolesToSend,
+  settle,
   traceOf,
   warnOnce,
 } from './check.js';
@@ -48,6 +56,12 @@ export interface ContentCheckOptions {
    * no trace (a gateway checking a run it has already handed off).
    */
   sessionId?: string;
+  /**
+   * You use the masked content when there is some: `verdict.maskedText` for a text,
+   * `verdict.masked.messages` for messages, in place of your own. A rule that masks then
+   * lets the content through masked. Without it, such a rule blocks.
+   */
+  acceptsMasked?: boolean;
   /** A configuration (or a function returning one) instead of the process-wide one. */
   config?: GuardConfig | (() => GuardConfig);
 }
@@ -87,6 +101,7 @@ async function checkContent(
     userRoles: rolesToSend(trace?.userRoles),
     context: contextToSend(trace?.guardContext ?? config.context),
     source: config.source ?? trace?.agent,
+    acceptsMasked: options.acceptsMasked === true,
     messages: messages(content, role, config.maxResultBytes),
   };
   for (const key of Object.keys(body)) if (!body[key]) delete body[key];
@@ -105,11 +120,9 @@ async function checkContent(
     // one a tool call gets.
     verdict = await verify(config, tenant, body, config.resultTimeoutMs);
   }
-  verdict = verdict.with({
-    mode: config.mode,
-    blocked: blocks(config, verdict),
-    sessionId: body.sessionId as string | undefined,
-  });
+  verdict = settle(config, verdict, body.sessionId as string | undefined);
+  // What goes on from here is the masked content, and so is what is recorded.
+  if (verdict.masked) g?.update({ input: verdict.masked.messages });
   recordVerdict(g, undefined, verdict);
   if (config.onVerdict) {
     try {

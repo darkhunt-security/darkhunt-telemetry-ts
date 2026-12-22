@@ -532,6 +532,21 @@ A rule can also deny a call until somebody approves it. `verdict.requiresApprova
 is then true and the default refusal ends with "It needs approval." To hand such
 a call to whoever approves, give `onDeny` a function that reads it.
 
+### Rules that mask
+
+A rule can mask what it finds (a card number) and let the rest through. `guard(fn)`
+then runs the function with the masked arguments and returns the masked result by
+itself, in `enforce` mode only. Three cases need code:
+
+- **With your own `args`**, add `applyArgs: (masked, ...original) => [...]`, the way back
+  to the function's parameters. Without it such a rule blocks the call. Throw in it
+  when there is no exact way back.
+- **When code reads the result** (an id it asks again with), not only a model, add
+  `applyResult: (masked, original) => ...` and throw when that code cannot go on with
+  the masked one; the result is then withheld.
+- **`checkInput` / `checkOutput`** need `acceptsMasked: true`, and the caller must then
+  use `verdict.maskedText ?? answer`. Never pass `acceptsMasked` and go on with the original.
+
 ### Rollout and verification
 
 1. **Start in `shadow`** (`DARKHUNT_GUARD_MODE=shadow`, the default). Checks run

@@ -23,6 +23,7 @@ export {
   DarkhuntBlockedError,
   refusal,
   type ExceptedRule,
+  type MaskedContent,
   type RuleMatch,
   type Stage,
 } from './verdict.js';

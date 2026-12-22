@@ -9,6 +9,20 @@ export interface RuleMatch {
   action: string;
   /** The rule denied, and an approval would let the call past it. */
   requiresApproval?: boolean;
+  /** The rule masks: `action` is then `ALLOW`, or `DENY` for a caller that cannot use it. */
+  masks?: boolean;
+}
+
+/** The content to go on with, where a rule masked part of it. */
+export interface MaskedContent {
+  /** `INPUT` / `OUTPUT`: every message of the check, in the same order. */
+  messages?: { role: string; content: string }[];
+  /** `TOOL_CALL`: the arguments to run the tool with. */
+  arguments?: Record<string, unknown>;
+  /** `TOOL_RESULT`: what to use as the tool's result. */
+  result?: unknown;
+  /** How many of what was masked, by name (`credit_card`). Never a value. */
+  findings: Record<string, number>;
 }
 
 /** A rule left out of the decision because an approval matched the call. */
@@ -39,10 +53,28 @@ export class Verdict {
     /** This check stopped the call (enforce mode, and a DENY or a fail-closed outage). */
     readonly blocked = false,
     /** Rules an approval let the call past. */
-    readonly exceptedRules: ExceptedRule[] = []
+    readonly exceptedRules: ExceptedRule[] = [],
+    /**
+     * A rule masked part of the content: use this in place of your own. Set only in
+     * enforce mode, and only for a caller that said it uses it (`acceptsMasked`; `guard()`
+     * uses it by itself). In shadow, {@link maskedFindings} says what would be masked.
+     */
+    readonly masked?: MaskedContent,
+    /** What was masked, or would be in shadow, by name and sorted. Never a value. */
+    readonly maskedFindings: string[] = [],
+    /**
+     * A rule masked, and the masked content did not come or cannot be used. Going on
+     * with the original would undo the rule, so enforce mode blocks, whatever its fail
+     * mode is.
+     */
+    readonly maskMissing = false
   ) {}
 
-  with(changes: Partial<Pick<Verdict, 'sessionId' | 'mode' | 'blocked'>>): Verdict {
+  with(
+    changes: Partial<
+      Pick<Verdict, 'sessionId' | 'mode' | 'blocked' | 'masked' | 'maskMissing' | 'error'>
+    >
+  ): Verdict {
     return new Verdict(
       this.tool,
       this.stage,
@@ -50,12 +82,15 @@ export class Verdict {
       this.matchedRules,
       this.observedRules,
       this.failed,
-      this.error,
+      changes.error ?? this.error,
       this.latencyMs,
       changes.sessionId ?? this.sessionId,
       changes.mode ?? this.mode,
       changes.blocked ?? this.blocked,
-      this.exceptedRules
+      this.exceptedRules,
+      'masked' in changes ? changes.masked : this.masked,
+      this.maskedFindings,
+      changes.maskMissing ?? this.maskMissing
     );
   }
 
@@ -80,16 +115,35 @@ export class Verdict {
     return denying.length > 0 && denying.every((r) => r.requiresApproval === true);
   }
 
-  /** Darkhunt did not answer (timeout, network, HTTP error, no tenant). */
+  /** The matched rules that mask. */
+  get maskRules(): RuleMatch[] {
+    return this.matchedRules.filter((r) => r.masks === true);
+  }
+
+  /**
+   * The masked text of a check of one text or message ({@link masked} holds it too).
+   * `undefined` when nothing was masked: the text you checked is the one to use.
+   */
+  get maskedText(): string | undefined {
+    const messages = this.masked?.messages;
+    return messages?.length === 1 ? messages[0]?.content : undefined;
+  }
+
+  /**
+   * Darkhunt gave no answer that can be followed: none at all (timeout, network, HTTP
+   * error, no tenant), or one that masks without the masked content.
+   */
   get unanswered(): boolean {
-    return this.decision === undefined;
+    return this.decision === undefined || this.maskMissing;
   }
 
   /** A short human-readable reason: the deciding rule, or why there was no answer. */
   get reason(): string {
-    if (this.matchedRules[0]) return this.matchedRules[0].ruleName;
+    const rule = (this.denied ? undefined : this.maskRules[0]) ?? this.matchedRules[0];
+    if (rule) return rule.ruleName;
     if (this.unanswered) return `Darkhunt unavailable (${this.error ?? 'no answer'})`;
     if (this.denied) return 'denied by policy';
+    if (this.masked) return 'masked by policy';
     return 'allowed';
   }
 }

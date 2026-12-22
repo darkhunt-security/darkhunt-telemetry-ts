@@ -25,6 +25,7 @@ export {
   type FailMode,
   type RuleMatch,
   type ExceptedRule,
+  type MaskedContent,
 } from './guard/index.js';
 export {
   Trace,

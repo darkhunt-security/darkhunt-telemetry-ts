@@ -464,6 +464,9 @@ guarded call makes up to two checks against the guardrail manager's `/verify`:
 - **`TOOL_RESULT`**, with what it returned (`after: true`, the default). A block
   means it ran but its output is withheld.
 
+A rule can also **mask** part of either, such as a card number, and let the rest
+through: see **Masking** below.
+
 ```ts
 import { configureGuard, guard } from '@darkhunt-security/telemetry';
 
@@ -562,6 +565,37 @@ const sendRefund = guard(send_refund, {
 The default refusal ends with _"It needs approval."_ in that case. Asking for the
 approval, and recording it as a rule, is your application's part.
 
+**Masking.** A rule in the dashboard can mask what it finds and let the call go on. In
+`enforce` mode `guard()` then uses the masked content by itself: the function runs with
+the masked arguments, the caller gets the masked result, and the tool span `guard()`
+opened records those instead of the originals. In `shadow` nothing is replaced, and the
+check is recorded as _"Would mask (shadow)"_.
+
+- **Arguments:** the masked object replaces the first argument, and later ones stay. For
+  positional arguments, each masked one is replaced in place. With your own `args`, say
+  how they go back with `applyArgs`; without it, such a rule blocks the call:
+
+  ```ts
+  const send = guard(sendMessage, {
+    name: 'send_message',
+    args: (to, text) => ({ to, text }),
+    // Throw when there is no exact way back: the call is then blocked.
+    applyArgs: (masked, to) => [to, String(masked.text)],
+  });
+  ```
+
+- **Results your code reads:** the masked result has the original's shape, but an id in it
+  may be a marker now, and one over the size limit is an object of another shape. Say what
+  the caller gets with `applyResult: (masked, original) => ...`, and throw when your code
+  cannot go on with it: the result is then withheld, as by a rule that denies.
+- **What comes back is plain JSON.** Where something was masked in a result or an argument
+  object, a `Date` in it is a string and a function is gone.
+- **Size:** a result over `maxResultBytes` is checked by its beginning. Masked, the caller
+  gets that masked beginning, as `{ truncated: true, bytes, head }`, and not the original.
+- **A masked answer without the masked content blocks,** whatever the fail mode is.
+- On the `Verdict`: `masked` is the content used, `maskedFindings` the names of what was
+  masked (`credit_card`), never a value.
+
 Notes:
 
 - **Name tools the way your rules match them**: `guard(fn, { name: 'db.get_patient' })`.
@@ -604,6 +638,18 @@ return trace.activate(async () => {
   (`DARKHUNT_GUARD_MAX_RESULT`) if your requests or answers can be longer.
 - **Act on `verdict.blocked`,** as with tools: a DENY in `shadow` mode is `denied`
   but not `blocked`.
+- **Masking is opt-in here,** since only your code can use the masked text. Pass
+  `acceptsMasked: true` and use `verdict.maskedText` (or `verdict.masked.messages` when
+  you passed messages) in place of your own. Without it, a rule that masks blocks:
+
+  ```ts
+  const out = await checkOutput(answer, { acceptsMasked: true });
+  return out.blocked ? refusal(out) : (out.maskedText ?? answer);
+  ```
+
+  A text over the size limit is sent cut, ending in `[truncated: N bytes]`; its masked
+  text is that cut one, so what was not checked is not shown. `maskedText` is
+  `undefined` in `shadow`, where nothing is replaced.
 
 ## Microsoft Agent Governance Toolkit (optional, experimental)
 
@@ -668,6 +714,8 @@ What to know:
   and `checkToolPoint` pass the current run through. With AGT's own adapters,
   put the session and the person in the snapshot's `envelope` (`session.id`,
   `user.id`, `user.roles`).
+- **A rule that masks denies here.** AGT gives the policy no way to put masked content in
+  the place of the original.
 - **`DarkhuntPolicy` never rejects.** ACS turns a dispatcher error into a deny,
   so the plug-in applies your `fail` mode itself.
 - **Only `allow`, `deny` and `warn` are mapped.** ACS's `transform` (redact) has
