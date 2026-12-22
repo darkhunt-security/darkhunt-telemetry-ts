@@ -545,7 +545,10 @@ itself, in `enforce` mode only. Three cases need code:
   `applyResult: (masked, original) => ...` and throw when that code cannot go on with
   the masked one; the result is then withheld.
 - **`checkInput` / `checkOutput`** need `acceptsMasked: true`, and the caller must then
-  use `verdict.maskedText ?? answer`. Never pass `acceptsMasked` and go on with the original.
+  use the masked content: `verdict.maskedText ?? answer` when you checked one text,
+  `verdict.masked?.messages ?? messages` when you checked a list of messages.
+  `maskedText` is `undefined` for a list of two or more, so using it there would send the
+  original. Never pass `acceptsMasked` and go on with the original.
 
 ### Rollout and verification
 
